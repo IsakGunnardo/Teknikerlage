@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Programmets egna sidor (inställningar och skärmnummer). Församlingens webbsida i huvudfönstret får inga rättigheter.",
+  "windows": ["main", "settings", "identify-*"],
+  "permissions": ["core:default"]
+}

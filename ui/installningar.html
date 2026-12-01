@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inställningar – Teknikerläget</title>
+<style>
+  :root {
+    --accent: #5b2333; --accent-ink: #fff; --bg: #f6f3ee; --surface: #fff; --ink: #1f1d1b; --muted: #6b6560;
+    --line: #e3ddd4; --field: #fff; --danger: #a3302a; --ok: #2f6b3a;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --accent: #c56a80; --accent-ink: #1b1214; --bg: #16171a; --surface: #202227; --ink: #ecebe8;
+      --muted: #a5a39e; --line: #33363d; --field: #2a2d33; --danger: #e0736b; --ok: #7cc48a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 720px; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+  header { display: flex; align-items: center; gap: .8rem; margin-bottom: 1.25rem; }
+  .mark { width: 2.6rem; height: 2.6rem; border-radius: 22%; background: var(--accent); position: relative; flex: none; }
+  .mark::before, .mark::after { content: ""; position: absolute; background: #fff; border-radius: 999px; }
+  .mark::before { width: 16.7%; height: 70%; left: 41.65%; top: 15%; }
+  .mark::after { width: 53.3%; height: 16.7%; left: 23.35%; top: 33.3%; }
+  h1 { font-size: 1.45rem; margin: 0; }
+  header p { margin: 0; color: var(--muted); }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 .25rem; }
+  .hint { color: var(--muted); font-size: .9rem; margin: 0 0 .8rem; }
+  ul.conns { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .5rem; }
+  ul.conns li { display: flex; align-items: center; gap: .75rem; border: 1px solid var(--line); border-radius: 10px; padding: .6rem .75rem; }
+  ul.conns li.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .conn-text { flex: 1; min-width: 0; }
+  .conn-text strong { display: block; }
+  .conn-text span { color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+  .badge { font-size: .75rem; font-weight: 600; color: var(--accent); }
+  .empty { color: var(--muted); font-style: italic; }
+  form.add { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: .5rem; align-items: end; }
+  label { display: grid; gap: .2rem; font-size: .88rem; font-weight: 600; }
+  input[type=text], input[type=url], select { font: inherit; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); width: 100%; }
+  .check { display: flex; gap: .55rem; align-items: flex-start; font-weight: 400; font-size: .95rem; margin: .45rem 0; }
+  .check input { margin-top: .3rem; }
+  button { font: inherit; font-weight: 600; border-radius: 8px; padding: .5rem .9rem; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  button.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+  button.link { background: none; border: none; color: var(--danger); padding: .3rem .4rem; font-weight: 500; }
+  button:disabled { opacity: .55; cursor: default; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .msg { margin: .6rem 0 0; font-size: .92rem; }
+  .msg.error { color: var(--danger); }
+  .msg.ok { color: var(--ok); }
+  footer { color: var(--muted); font-size: .85rem; text-align: center; margin-top: 1.5rem; }
+  .welcome { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+  @media (max-width: 560px) { form.add { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="mark" aria-hidden="true"></div>
+    <div>
+      <h1>Teknikerläget</h1>
+      <p>Inställningar</p>
+    </div>
+  </header>
+
+  <section class="welcome" id="welcome" hidden>
+    <h2>Välkommen!</h2>
+    <p class="hint" style="margin:0">Lägg till din församlings adress nedan, till exempel <strong>forsamlingsplanering.se</strong>, och tryck <strong>Anslut</strong>. Sedan loggar du in som vanligt.</p>
+  </section>
+
+  <section>
+    <h2>Församlingar</h2>
+    <p class="hint">Programmet visar Teknikerläget från den församling som är vald. Du loggar in en gång per församling.</p>
+    <ul class="conns" id="conns"></ul>
+    <form class="add" id="add">
+      <label>Namn<input type="text" id="name" placeholder="Ekenässjön" autocomplete="off" /></label>
+      <label>Adress<input type="text" id="url" placeholder="forsamlingsplanering.se" autocomplete="off" spellcheck="false" required /></label>
+      <button type="submit" id="addBtn">Lägg till</button>
+    </form>
+    <p class="msg" id="connMsg" role="status"></p>
+  </section>
+
+  <section>
+    <h2>Väggen</h2>
+    <p class="hint">Väggen är bilden på projektorn. När Teknikerläget öppnar den hamnar den i helskärm på skärmen du väljer här.</p>
+    <label>Skärm för väggen
+      <select id="monitor"></select>
+    </label>
+    <div class="row" style="margin-top:.6rem">
+      <button type="button" class="secondary" id="identify">Identifiera skärmar</button>
+      <button type="button" class="secondary" id="openWall">Öppna väggen nu</button>
+    </div>
+    <label class="check"><input type="checkbox" id="openWallOnStart" /> Öppna väggen automatiskt när programmet startar</label>
+  </section>
+
+  <section>
+    <h2>Start</h2>
+    <label class="check"><input type="checkbox" id="startWithComputer" /> Starta programmet när datorn startar</label>
+    <label class="check"><input type="checkbox" id="startFullscreen" /> Starta i helskärm</label>
+  </section>
+
+  <div class="row">
+    <button type="button" id="save">Spara</button>
+    <span class="msg" id="saveMsg" role="status"></span>
+  </div>
+
+  <footer>
+    <span id="version"></span><br />
+    Kortkommandon: Ctrl+, inställningar · Ctrl+R ladda om · F11 helskärm · Ctrl+Shift+P öppna väggen
+  </footer>
+</main>
+
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const $ = (id) => document.getElementById(id);
+  const first = new URLSearchParams(location.search).has('forsta');
+  let settings = null;
+
+  function msg(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+  function newId() { return Math.random().toString(36).slice(2, 10); }
+  function prettyUrl(u) { return u.replace(/^https:\/\//, ''); }
+
+  function renderConnections() {
+    const ul = $('conns');
+    ul.innerHTML = '';
+    if (!settings.connections.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'Ingen församling ännu.';
+      ul.append(li);
+    }
+    for (const c of settings.connections) {
+      const li = document.createElement('li');
+      if (c.id === settings.active) li.className = 'active';
+      const text = document.createElement('div');
+      text.className = 'conn-text';
+      const strong = document.createElement('strong');
+      strong.textContent = c.name;
+      if (c.id === settings.active) {
+        const b = document.createElement('span');
+        b.className = 'badge';
+        b.textContent = '  ● vald';
+        strong.append(b);
+      }
+      const span = document.createElement('span');
+      span.textContent = prettyUrl(c.url);
+      text.append(strong, span);
+
+      const connectBtn = document.createElement('button');
+      connectBtn.type = 'button';
+      connectBtn.textContent = 'Anslut';
+      connectBtn.onclick = () => connectTo(c.id);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'link';
+      remove.textContent = 'Ta bort';
+      remove.onclick = async () => {
+        // Första trycket frågar, andra tar bort (inga dialogrutor – de fungerar inte överallt).
+        if (remove.dataset.sure !== '1') {
+          remove.dataset.sure = '1';
+          remove.textContent = 'Tryck igen för att ta bort';
+          setTimeout(() => { remove.dataset.sure = ''; remove.textContent = 'Ta bort'; }, 4000);
+          return;
+        }
+        settings.connections = settings.connections.filter((x) => x.id !== c.id);
+        if (settings.active === c.id) settings.active = null;
+        await save(true);
+      };
+      li.append(text, connectBtn, remove);
+      ul.append(li);
+    }
+  }
+
+  async function renderMonitors() {
+    const sel = $('monitor');
+    const monitors = await invoke('list_monitors');
+    sel.innerHTML = '';
+    const auto = new Option('Automatiskt – första skärmen som inte är huvudskärmen', '');
+    sel.append(auto);
+    for (const m of monitors) sel.append(new Option(m.label, m.key));
+    sel.value = settings.wallMonitor && monitors.some((m) => m.key === settings.wallMonitor) ? settings.wallMonitor : '';
+    if (monitors.length < 2) {
+      sel.title = 'Bara en skärm är inkopplad. Väggen visas då i ett vanligt fönster.';
+    }
+  }
+
+  function readForm() {
+    settings.wallMonitor = $('monitor').value || null;
+    settings.openWallOnStart = $('openWallOnStart').checked;
+    settings.startWithComputer = $('startWithComputer').checked;
+    settings.startFullscreen = $('startFullscreen').checked;
+  }
+
+  async function save(quiet) {
+    readForm();
+    try {
+      settings = await invoke('save_settings', { settings });
+      renderConnections();
+      if (!quiet) msg($('saveMsg'), 'Sparat.', 'ok');
+      return true;
+    } catch (e) {
+      msg($('saveMsg'), String(e), 'error');
+      return false;
+    }
+  }
+
+  async function connectTo(id) {
+    if (!(await save(true))) return;
+    try { await invoke('connect', { id }); }
+    catch (e) { msg($('connMsg'), String(e), 'error'); }
+  }
+
+  /** Svarar adressen? (Kan inte läsa svaret från en annan sida, men ser att den går att nå.) */
+  async function reachable(url) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 7000);
+    try { await fetch(url + '/api/health', { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal }); return true; }
+    catch { return false; }
+    finally { clearTimeout(t); }
+  }
+
+  let force = false;
+  $('url').addEventListener('input', () => { force = false; $('addBtn').textContent = 'Lägg till'; });
+  $('add').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    let url = $('url').value.trim();
+    if (!url) return;
+    if (!/^https?:\/\//.test(url)) url = 'https://' + url;
+    url = url.replace(/\/+$/, '').replace(/\/teknik$/, '');
+    if (settings.connections.some((c) => c.url.replace(/\/+$/, '') === url)) {
+      msg($('connMsg'), 'Den adressen finns redan i listan.', 'error');
+      return;
+    }
+    $('addBtn').disabled = true;
+    msg($('connMsg'), 'Kontrollerar adressen …');
+    const ok = force || (await reachable(url));
+    $('addBtn').disabled = false;
+    if (!ok) {
+      force = true;
+      $('addBtn').textContent = 'Lägg till ändå';
+      msg($('connMsg'), 'Adressen svarar inte just nu. Kontrollera stavningen och nätet, eller tryck "Lägg till ändå".', 'error');
+      return;
+    }
+    force = false;
+    $('addBtn').textContent = 'Lägg till';
+    const c = { id: newId(), name: $('name').value.trim(), url };
+    settings.connections.push(c);
+    if (!settings.active) settings.active = c.id;
+    if (await save(true)) {
+      $('name').value = ''; $('url').value = '';
+      msg($('connMsg'), 'Tillagd. Tryck Anslut för att öppna den.', 'ok');
+      if (first && settings.connections.length === 1) connectTo(settings.active);
+    } else {
+      settings.connections = settings.connections.filter((x) => x.id !== c.id);
+    }
+  });
+
+  $('save').onclick = () => save(false);
+  $('identify').onclick = () => invoke('identify_monitors');
+  $('openWall').onclick = async () => {
+    if (!(await save(true))) return;
+    try { await invoke('wall_open'); msg($('saveMsg'), ''); }
+    catch (e) { msg($('saveMsg'), String(e), 'error'); }
+  };
+
+  (async () => {
+    settings = await invoke('get_settings');
+    $('welcome').hidden = !first;
+    $('openWallOnStart').checked = !!settings.openWallOnStart;
+    $('startWithComputer').checked = !!settings.startWithComputer;
+    $('startFullscreen').checked = !!settings.startFullscreen;
+    renderConnections();
+    await renderMonitors();
+    try { $('version').textContent = 'Version ' + (await window.__TAURI__.app.getVersion()); } catch { /* */ }
+    if (first) $('url').focus();
+  })();
+</script>
+</body>
+</html>

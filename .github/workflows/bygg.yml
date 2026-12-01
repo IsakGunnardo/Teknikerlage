@@ -1,0 +1,60 @@
+name: Bygg programmet
+
+# Varje push till main bygger installationsfiler för Windows och Mac och lägger dem
+# under Releases som "Tekniker v<version>". Höj versionen i src-tauri/tauri.conf.json
+# (och Cargo.toml) för att göra en ny release; samma version skriver över filerna.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: bygg-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  bygg:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            namn: Windows
+            args: ""
+          - os: macos-latest
+            namn: Mac
+            args: "--target universal-apple-darwin"
+    name: ${{ matrix.namn }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm install
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Tekniker v__VERSION__
+          releaseBody: |
+            **Windows:** ladda ner `Tekniker_..._x64-setup.exe` och kör den. Första gången visar Windows "Windows skyddade datorn" – tryck **Mer information** och sedan **Kör ändå**.
+            **Mac:** ladda ner `Tekniker_..._universal.dmg`, dra Tekniker till Program. Första gången: högerklicka på Tekniker och välj **Öppna**.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}

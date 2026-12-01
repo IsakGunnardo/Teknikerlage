@@ -1,0 +1,600 @@
+//! Teknikerläget som program för Windows och Mac.
+//!
+//! Programmet är ett skal runt Teknikerläget i församlingens planeringsapp: huvudfönstret
+//! visar <adress>/teknik, så att det ser ut och fungerar exakt som på webben och uppdateras
+//! när webbversionen uppdateras. Programmet lägger till det en webbläsare inte klarar:
+//! - väggen (projektorbilden) öppnas automatiskt i helskärm på rätt skärm,
+//! - inställningar med anslutningar till en eller flera församlingar,
+//! - start med datorn, helskärm och en meny med kortkommandon.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+use tauri::webview::{NewWindowFeatures, NewWindowResponse};
+use tauri::window::Monitor;
+use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_opener::OpenerExt as _;
+
+const MAIN: &str = "main";
+const SETTINGS: &str = "settings";
+const SETTINGS_PAGE: &str = "installningar.html";
+/// Var programmets egna sidor (ui/) finns.
+#[cfg(windows)]
+const LOCAL_ORIGIN: &str = "http://tauri.localhost";
+#[cfg(not(windows))]
+const LOCAL_ORIGIN: &str = "tauri://localhost";
+
+// ---------------------------------------------------------------------------
+// Inställningar (sparas som JSON i programmets inställningsmapp)
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Connection {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub connections: Vec<Connection>,
+    /// Id för den församling som är vald.
+    pub active: Option<String>,
+    /// Vilken skärm som är väggen (nyckel från list_monitors). Tomt = automatiskt.
+    pub wall_monitor: Option<String>,
+    pub open_wall_on_start: bool,
+    pub start_with_computer: bool,
+    pub start_fullscreen: bool,
+}
+
+impl Settings {
+    fn active_connection(&self) -> Option<&Connection> {
+        let id = self.active.as_ref()?;
+        self.connections.iter().find(|c| &c.id == id)
+    }
+}
+
+struct AppState {
+    settings: Mutex<Settings>,
+    /// Ursprunget (https://värd) som huvudfönstret får visa. Allt annat öppnas i webbläsaren.
+    allowed_origin: Arc<Mutex<Option<String>>>,
+    /// Etikett på det fönster som just nu är väggen.
+    wall_label: Mutex<Option<String>>,
+    counter: AtomicU32,
+}
+
+fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("installningar.json"))
+}
+
+fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
+    settings_path(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(), String> {
+    let path = settings_path(app).ok_or("Hittar ingen plats att spara inställningarna på.")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("Kunde inte skapa mappen: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(|e| format!("Kunde inte spara inställningarna: {e}"))
+}
+
+/// Gör om det användaren skrev till en ren adress, t.ex. "forsamlingsplanering.se/" → "https://forsamlingsplanering.se".
+fn normalize_url(input: &str) -> Result<String, String> {
+    let t = input.trim();
+    let with_scheme = if t.starts_with("http://") || t.starts_with("https://") {
+        t.to_string()
+    } else {
+        format!("https://{t}")
+    };
+    let url = Url::parse(&with_scheme).map_err(|_| format!("\"{t}\" ser inte ut som en adress."))?;
+    let host = url.host_str().ok_or("Adressen saknar värdnamn.")?.to_string();
+    let local = host == "localhost" || host == "127.0.0.1";
+    if url.scheme() != "https" && !local {
+        return Err("Adressen måste börja med https://".into());
+    }
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    Ok(format!("{}://{}{}", url.scheme(), host, port))
+}
+
+fn origin_of(url: &Url) -> String {
+    url.origin().ascii_serialization()
+}
+
+// ---------------------------------------------------------------------------
+// Skärmar
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MonitorInfo {
+    key: String,
+    label: String,
+    primary: bool,
+}
+
+fn monitor_key(m: &Monitor) -> String {
+    let p = m.position();
+    format!("{}@{},{}", m.name().cloned().unwrap_or_default(), p.x, p.y)
+}
+
+fn same_monitor(a: &Monitor, b: &Monitor) -> bool {
+    a.position() == b.position() && a.size() == b.size()
+}
+
+fn monitors_sorted<R: Runtime>(app: &AppHandle<R>) -> (Vec<Monitor>, Option<Monitor>) {
+    let mut all = app.available_monitors().unwrap_or_default();
+    all.sort_by_key(|m| (m.position().x, m.position().y));
+    (all, app.primary_monitor().ok().flatten())
+}
+
+/// Skärmen som ska vara väggen: den som valts i inställningarna, annars första skärmen
+/// som inte är huvudskärmen. None om det bara finns en skärm (då visas väggen i ett vanligt fönster).
+fn wall_monitor<R: Runtime>(app: &AppHandle<R>) -> Option<Monitor> {
+    let (all, primary) = monitors_sorted(app);
+    if all.len() < 2 {
+        return None;
+    }
+    let wanted = app.state::<AppState>().settings.lock().unwrap().wall_monitor.clone();
+    if let Some(key) = wanted.filter(|k| !k.is_empty()) {
+        if let Some(m) = all.iter().find(|m| monitor_key(m) == key) {
+            return Some(m.clone());
+        }
+    }
+    all.into_iter().find(|m| primary.as_ref().map_or(true, |p| !same_monitor(m, p)))
+}
+
+#[tauri::command]
+fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+    let (all, primary) = monitors_sorted(&app);
+    all.iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let is_primary = primary.as_ref().is_some_and(|p| same_monitor(m, p));
+            let s = m.size();
+            MonitorInfo {
+                key: monitor_key(m),
+                label: format!(
+                    "Skärm {} – {}×{}{}",
+                    i + 1,
+                    s.width,
+                    s.height,
+                    if is_primary { " (huvudskärm)" } else { "" }
+                ),
+                primary: is_primary,
+            }
+        })
+        .collect()
+}
+
+/// Visar en stor siffra på varje skärm i några sekunder, så man ser vilken som är vilken.
+#[tauri::command]
+fn identify_monitors(app: AppHandle) {
+    identify(&app)
+}
+
+fn identify<R: Runtime>(app: &AppHandle<R>) {
+    let (all, _) = monitors_sorted(app);
+    let mut labels = Vec::new();
+    for (i, m) in all.iter().enumerate() {
+        let scale = m.scale_factor();
+        let (w, h) = (360.0, 300.0);
+        let x = m.position().x as f64 / scale + (m.size().width as f64 / scale - w) / 2.0;
+        let y = m.position().y as f64 / scale + (m.size().height as f64 / scale - h) / 2.0;
+        let label = format!("identify-{}", app.state::<AppState>().counter.fetch_add(1, Ordering::Relaxed));
+        let url = WebviewUrl::App(format!("skarm.html?n={}", i + 1).into());
+        if WebviewWindowBuilder::new(app, &label, url)
+            .title("Skärm")
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .inner_size(w, h)
+            .position(x, y)
+            .build()
+            .is_ok()
+        {
+            labels.push(label);
+        }
+    }
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        for l in labels {
+            if let Some(w) = app2.get_webview_window(&l) {
+                let _ = w.close();
+            }
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Väggen (projektorbilden)
+// ---------------------------------------------------------------------------
+
+/// Skapar väggens fönster. `features` finns när Teknikerläget själv öppnade väggen med
+/// window.open – då måste det nya fönstret dela webbmotor med huvudfönstret.
+fn build_wall<R: Runtime>(
+    app: &AppHandle<R>,
+    url: Url,
+    features: Option<NewWindowFeatures>,
+) -> tauri::Result<WebviewWindow<R>> {
+    let state = app.state::<AppState>();
+    // Bara en vägg åt gången.
+    if let Some(old) = state.wall_label.lock().unwrap().take() {
+        if let Some(w) = app.get_webview_window(&old) {
+            let _ = w.destroy();
+        }
+    }
+    let label = format!("wall-{}", state.counter.fetch_add(1, Ordering::Relaxed));
+    let monitor = wall_monitor(app);
+
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url));
+    if let Some(f) = features {
+        builder = builder.window_features(f);
+    }
+    builder = builder.title("Väggen");
+    builder = match &monitor {
+        Some(m) => {
+            let scale = m.scale_factor();
+            builder
+                .decorations(false)
+                .position(m.position().x as f64 / scale, m.position().y as f64 / scale)
+                .inner_size(m.size().width as f64 / scale, m.size().height as f64 / scale)
+        }
+        // En skärm (t.ex. vid test på en bärbar dator): ett vanligt fönster.
+        None => builder.decorations(true).inner_size(1280.0, 720.0),
+    };
+    let window = builder.build()?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = window.remove_menu();
+    if monitor.is_some() {
+        let _ = window.set_fullscreen(true);
+    }
+    *state.wall_label.lock().unwrap() = Some(label);
+    // Huvudfönstret behåller fokus, så att teknikern kan bläddra direkt.
+    if let Some(main) = app.get_webview_window(MAIN) {
+        let _ = main.set_focus();
+    }
+    Ok(window)
+}
+
+fn open_wall<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let base = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .unwrap()
+        .active_connection()
+        .map(|c| c.url.clone())
+        .ok_or("Välj en församling under Inställningar först.")?;
+    let url = Url::parse(&format!("{base}/projektor")).map_err(|e| e.to_string())?;
+    build_wall(app, url, None).map(|_| ()).map_err(|e| e.to_string())
+}
+
+fn close_wall<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(label) = app.state::<AppState>().wall_label.lock().unwrap().take() {
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.close();
+        }
+    }
+}
+
+#[tauri::command]
+fn wall_open(app: AppHandle) -> Result<(), String> {
+    open_wall(&app)
+}
+
+// ---------------------------------------------------------------------------
+// Huvudfönstret och anslutningar
+// ---------------------------------------------------------------------------
+
+fn tech_url(c: &Connection) -> Option<Url> {
+    Url::parse(&format!("{}/teknik", c.url)).ok()
+}
+
+/// Låter huvudfönstret visa den valda församlingen (eller inställningarna om ingen är vald).
+fn show_active<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let target = state.settings.lock().unwrap().active_connection().and_then(tech_url);
+    let main = app.get_webview_window(MAIN).ok_or("Huvudfönstret saknas.")?;
+    match target {
+        Some(url) => {
+            *state.allowed_origin.lock().unwrap() = Some(origin_of(&url));
+            if let Some(name) = state.settings.lock().unwrap().active_connection().map(|c| c.name.clone()) {
+                let _ = main.set_title(&format!("Teknikerläget – {name}"));
+            }
+            main.navigate(url).map_err(|e| e.to_string())
+        }
+        None => {
+            *state.allowed_origin.lock().unwrap() = None;
+            let _ = main.set_title("Teknikerläget – välj församling");
+            let url = Url::parse(&format!("{LOCAL_ORIGIN}/{SETTINGS_PAGE}?forsta=1")).map_err(|e| e.to_string())?;
+            main.navigate(url).map_err(|e| e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+fn get_settings(state: tauri::State<'_, AppState>) -> Settings {
+    state.settings.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, mut settings: Settings) -> Result<Settings, String> {
+    for c in settings.connections.iter_mut() {
+        c.url = normalize_url(&c.url)?;
+        c.name = c.name.trim().to_string();
+        if c.name.is_empty() {
+            c.name = c.url.trim_start_matches("https://").to_string();
+        }
+    }
+    if settings.active.as_ref().is_some_and(|a| !settings.connections.iter().any(|c| &c.id == a)) {
+        settings.active = None;
+    }
+    if settings.active.is_none() {
+        settings.active = settings.connections.first().map(|c| c.id.clone());
+    }
+    write_settings(&app, &settings)?;
+
+    let autostart = app.autolaunch();
+    let enabled = autostart.is_enabled().unwrap_or(false);
+    if settings.start_with_computer && !enabled {
+        autostart.enable().map_err(|e| format!("Kunde inte slå på start med datorn: {e}"))?;
+    } else if !settings.start_with_computer && enabled {
+        let _ = autostart.disable();
+    }
+
+    *state.settings.lock().unwrap() = settings.clone();
+    Ok(settings)
+}
+
+/// Byter till en församling och visar dess Teknikerläge i huvudfönstret.
+#[tauri::command]
+fn connect(app: AppHandle, state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    {
+        let mut s = state.settings.lock().unwrap();
+        if !s.connections.iter().any(|c| c.id == id) {
+            return Err("Församlingen finns inte längre.".into());
+        }
+        s.active = Some(id);
+        write_settings(&app, &s)?;
+    }
+    close_wall(&app);
+    show_active(&app)?;
+    if let Some(w) = app.get_webview_window(SETTINGS) {
+        let _ = w.close();
+    }
+    if let Some(main) = app.get_webview_window(MAIN) {
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
+
+fn open_settings<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(SETTINGS) {
+        let _ = w.set_focus();
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App(SETTINGS_PAGE.into()))
+        .title("Inställningar")
+        .inner_size(760.0, 700.0)
+        .min_inner_size(520.0, 480.0)
+        .build();
+    #[cfg(not(target_os = "macos"))]
+    if let Ok(w) = built {
+        let _ = w.remove_menu();
+    }
+    #[cfg(target_os = "macos")]
+    let _ = built;
+}
+
+// ---------------------------------------------------------------------------
+// Meny
+// ---------------------------------------------------------------------------
+
+fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let settings = MenuItemBuilder::with_id("settings", "Inställningar …")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)?;
+    let reload = MenuItemBuilder::with_id("reload", "Ladda om").accelerator("CmdOrCtrl+R").build(app)?;
+    let fullscreen = MenuItemBuilder::with_id("fullscreen", "Helskärm").accelerator("F11").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "Avsluta").accelerator("CmdOrCtrl+Q").build(app)?;
+    let wall_open = MenuItemBuilder::with_id("wall_open", "Öppna väggen")
+        .accelerator("CmdOrCtrl+Shift+P")
+        .build(app)?;
+    let wall_close = MenuItemBuilder::with_id("wall_close", "Stäng väggen").build(app)?;
+    let identify = MenuItemBuilder::with_id("identify", "Identifiera skärmar").build(app)?;
+
+    let arkiv = SubmenuBuilder::new(app, "Arkiv")
+        .item(&settings)
+        .separator()
+        .item(&reload)
+        .item(&fullscreen)
+        .separator()
+        .item(&quit)
+        .build()?;
+    // Utan Redigera-menyn fungerar inte kopiera/klistra in på Mac.
+    let redigera = SubmenuBuilder::new(app, "Redigera")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let vaggen = SubmenuBuilder::new(app, "Väggen")
+        .item(&wall_open)
+        .item(&wall_close)
+        .separator()
+        .item(&identify)
+        .build()?;
+
+    let mut menu = MenuBuilder::new(app);
+    #[cfg(target_os = "macos")]
+    {
+        let app_menu = SubmenuBuilder::new(app, "Tekniker")
+            .about(None)
+            .separator()
+            .item(&settings)
+            .separator()
+            .services()
+            .hide()
+            .hide_others()
+            .show_all()
+            .separator()
+            .item(&quit)
+            .build()?;
+        menu = menu.item(&app_menu);
+    }
+    menu.item(&arkiv).item(&redigera).item(&vaggen).build()
+}
+
+fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    match id {
+        "settings" => open_settings(app),
+        "reload" => {
+            if let Some(w) = app.get_webview_window(MAIN) {
+                let _ = w.reload();
+            }
+        }
+        "fullscreen" => {
+            if let Some(w) = app.get_webview_window(MAIN) {
+                let on = w.is_fullscreen().unwrap_or(false);
+                let _ = w.set_fullscreen(!on);
+            }
+        }
+        "quit" => app.exit(0),
+        "wall_open" => {
+            if let Err(e) = open_wall(app) {
+                eprintln!("{e}");
+                open_settings(app);
+            }
+        }
+        "wall_close" => close_wall(app),
+        "identify" => identify(app),
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // Bara ett program åt gången: startar man igen visas det som redan är öppet.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window(MAIN) {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            connect,
+            list_monitors,
+            identify_monitors,
+            wall_open
+        ])
+        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let settings = load_settings(&handle);
+            let allowed = Arc::new(Mutex::new(None::<String>));
+            app.manage(AppState {
+                settings: Mutex::new(settings.clone()),
+                allowed_origin: allowed.clone(),
+                wall_label: Mutex::new(None),
+                counter: AtomicU32::new(0),
+            });
+
+            let start = settings.active_connection().and_then(tech_url);
+            if let Some(u) = &start {
+                *allowed.lock().unwrap() = Some(origin_of(u));
+            }
+            let first_url = match &start {
+                Some(u) => WebviewUrl::External(u.clone()),
+                None => WebviewUrl::App(format!("{SETTINGS_PAGE}?forsta=1").into()),
+            };
+            let title = match settings.active_connection() {
+                Some(c) => format!("Teknikerläget – {}", c.name),
+                None => "Teknikerläget – välj församling".to_string(),
+            };
+
+            let menu = build_menu(&handle)?;
+            let nav_app = handle.clone();
+            let nav_allowed = allowed.clone();
+            let win_app = handle.clone();
+            let win_allowed = allowed.clone();
+
+            #[allow(unused_mut)]
+            let mut builder = WebviewWindowBuilder::new(app, MAIN, first_url)
+                .title(title)
+                .inner_size(1400.0, 900.0)
+                .min_inner_size(900.0, 600.0)
+                .maximized(true)
+                .fullscreen(settings.start_fullscreen)
+                // Huvudfönstret visar bara församlingens egen sida. Andra länkar öppnas i webbläsaren.
+                .on_navigation(move |url| {
+                    let scheme = url.scheme();
+                    let host = url.host_str().unwrap_or("");
+                    if scheme == "tauri" || host == "tauri.localhost" || scheme == "about" || scheme == "blob" || scheme == "data" {
+                        return true;
+                    }
+                    // Logga in med Google (om församlingen använder det).
+                    if host == "accounts.google.com" {
+                        return true;
+                    }
+                    if nav_allowed.lock().unwrap().as_deref() == Some(origin_of(url).as_str()) {
+                        return true;
+                    }
+                    let _ = nav_app.opener().open_url(url.as_str(), None::<&str>);
+                    false
+                })
+                // Teknikerlägets knapp för projektorn gör window.open("/projektor"): öppna väggen
+                // på rätt skärm i helskärm. Andra fönster öppnas i webbläsaren.
+                .on_new_window(move |url, features| {
+                    let same = win_allowed.lock().unwrap().as_deref() == Some(origin_of(&url).as_str());
+                    if same && url.path().starts_with("/projektor") {
+                        if let Ok(window) = build_wall(&win_app, url, Some(features)) {
+                            return NewWindowResponse::Create { window };
+                        }
+                    }
+                    let _ = win_app.opener().open_url(url.as_str(), None::<&str>);
+                    NewWindowResponse::Deny
+                });
+
+            #[cfg(not(target_os = "macos"))]
+            {
+                builder = builder.menu(menu);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                app.set_menu(menu)?;
+            }
+            builder.build()?;
+
+            if start.is_some() && settings.open_wall_on_start {
+                let _ = open_wall(&handle);
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("Teknikerläget kunde inte starta");
+}

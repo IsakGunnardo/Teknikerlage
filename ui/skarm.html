@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8" />
+<title>Skärm</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: grid; place-items: center; background: #5b2333; color: #fff; font: 600 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
+  div { text-align: center; }
+  strong { display: block; font-size: 160px; line-height: 1; }
+</style>
+</head>
+<body>
+  <div><strong id="n"></strong>Skärm</div>
+  <script>document.getElementById('n').textContent = new URLSearchParams(location.search).get('n') || '?'</script>
+</body>
+</html>
