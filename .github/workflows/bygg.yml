@@ -24,7 +24,7 @@ jobs:
           - os: windows-latest
             namn: Windows
             args: ""
-          - os: macos-latest
+          - os: macos-15-intel
             namn: Mac
             args: "--target universal-apple-darwin"
     name: ${{ matrix.namn }}
@@ -38,7 +38,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.os == 'macos-15-intel' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
