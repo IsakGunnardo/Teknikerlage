@@ -441,6 +441,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&identify)
         .build()?;
 
+    #[allow(unused_mut)]
     let mut menu = MenuBuilder::new(app);
     #[cfg(target_os = "macos")]
     {
@@ -572,7 +573,7 @@ pub fn run() {
                 .on_new_window(move |url, features| {
                     let same = win_allowed.lock().unwrap().as_deref() == Some(origin_of(&url).as_str());
                     if same && url.path().starts_with("/projektor") {
-                        if let Ok(window) = build_wall(&win_app, url, Some(features)) {
+                        if let Ok(window) = build_wall(&win_app, url.clone(), Some(features)) {
                             return NewWindowResponse::Create { window };
                         }
                     }
