@@ -551,6 +551,8 @@ pub fn run() {
                 .min_inner_size(900.0, 600.0)
                 .maximized(true)
                 .fullscreen(settings.start_fullscreen)
+                // Talar om för planeringsappen att den körs i programmet, så att den bara visar Teknikerläget.
+                .initialization_script(concat!("window.__TEKNIKER_APP__ = '", env!("CARGO_PKG_VERSION"), "';"))
                 // Huvudfönstret visar bara församlingens egen sida. Andra länkar öppnas i webbläsaren.
                 .on_navigation(move |url| {
                     let scheme = url.scheme();
