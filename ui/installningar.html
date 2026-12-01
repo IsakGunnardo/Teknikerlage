@@ -6,19 +6,20 @@
 <title>Inställningar – Teknikerläget</title>
 <style>
   :root {
-    --accent: #5b2333; --accent-ink: #fff; --bg: #f6f3ee; --surface: #fff; --ink: #1f1d1b; --muted: #6b6560;
-    --line: #e3ddd4; --field: #fff; --danger: #a3302a; --ok: #2f6b3a;
+    --accent: hsl(204, 100%, 40%); --accent-ink: #fff; --bg: hsl(0, 0%, 97%); --surface: #fff; --ink: hsl(0, 0%, 24%); --muted: hsl(0, 0%, 42%);
+    --line: hsl(0, 0%, 85%); --field: #fff; --danger: hsl(8, 60%, 45%); --ok: hsl(97, 57%, 28%);
+    --brand: linear-gradient(135deg, hsl(96, 49%, 47%), hsl(89, 52%, 39%));
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --accent: #c56a80; --accent-ink: #1b1214; --bg: #16171a; --surface: #202227; --ink: #ecebe8;
-      --muted: #a5a39e; --line: #33363d; --field: #2a2d33; --danger: #e0736b; --ok: #7cc48a; }
+    :root { --accent: hsl(204, 100%, 35%); --accent-ink: #fff; --bg: hsl(0, 0%, 10%); --surface: hsl(0, 0%, 13%); --ink: hsl(0, 0%, 88%);
+      --muted: hsl(0, 0%, 62%); --line: hsl(0, 0%, 26%); --field: hsl(0, 0%, 16%); --danger: hsl(8, 61%, 65%); --ok: hsl(97, 50%, 55%); }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
   main { max-width: 720px; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
   header { display: flex; align-items: center; gap: .8rem; margin-bottom: 1.25rem; }
-  .mark { width: 2.6rem; height: 2.6rem; border-radius: 22%; background: var(--accent); position: relative; flex: none; }
+  .mark { width: 2.6rem; height: 2.6rem; border-radius: 22%; background: var(--brand); position: relative; flex: none; }
   .mark::before, .mark::after { content: ""; position: absolute; background: #fff; border-radius: 999px; }
   .mark::before { width: 16.7%; height: 70%; left: 41.65%; top: 15%; }
   .mark::after { width: 53.3%; height: 16.7%; left: 23.35%; top: 33.3%; }
