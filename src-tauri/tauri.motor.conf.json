@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/motor"],
+    "resources": { "motor-web/": "motor-web/" }
+  }
+}

@@ -1,11 +1,13 @@
 //! Teknikerläget som program för Windows och Mac.
 //!
-//! Programmet är ett skal runt Teknikerläget i församlingens planeringsapp: huvudfönstret
-//! visar <adress>/teknik, så att det ser ut och fungerar exakt som på webben och uppdateras
-//! när webbversionen uppdateras. Programmet lägger till det en webbläsare inte klarar:
+//! Huvudfönstret visar Teknikerläget, antingen från programmets inbyggda motor ("Den här datorn",
+//! fungerar utan internet, fristående eller kopplad till planeringsappen – se engine.rs) eller direkt
+//! från en församlings planeringsapp på nätet. Programmet lägger till det en webbläsare inte klarar:
 //! - väggen (projektorbilden) öppnas automatiskt i helskärm på rätt skärm,
 //! - inställningar med anslutningar till en eller flera församlingar,
 //! - start med datorn, helskärm och en meny med kortkommandon.
+
+mod engine;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -22,6 +24,9 @@ use tauri_plugin_opener::OpenerExt as _;
 const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
 const SETTINGS_PAGE: &str = "installningar.html";
+const STARTING_PAGE: &str = "startar.html";
+/// "Församlingen" som är programmets inbyggda motor på den här datorn.
+pub const LOCAL_ID: &str = "lokal";
 /// Var programmets egna sidor (ui/) finns.
 #[cfg(windows)]
 const LOCAL_ORIGIN: &str = "http://tauri.localhost";
@@ -54,6 +59,10 @@ pub struct Settings {
 }
 
 impl Settings {
+    fn local_active(&self) -> bool {
+        self.active.as_deref() == Some(LOCAL_ID)
+    }
+
     fn active_connection(&self) -> Option<&Connection> {
         let id = self.active.as_ref()?;
         self.connections.iter().find(|c| &c.id == id)
@@ -67,6 +76,8 @@ struct AppState {
     /// Etikett på det fönster som just nu är väggen.
     wall_label: Mutex<Option<String>>,
     counter: AtomicU32,
+    /// Väggen har öppnats automatiskt vid start (görs bara en gång).
+    started_wall: std::sync::atomic::AtomicBool,
 }
 
 fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -74,10 +85,15 @@ fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
 }
 
 fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
-    settings_path(app)
+    let mut s: Settings = settings_path(app)
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // Ny installation (eller ingen församling vald): börja med motorn på den här datorn.
+    if s.active.is_none() && engine::available() {
+        s.active = Some(LOCAL_ID.to_string());
+    }
+    s
 }
 
 fn write_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(), String> {
@@ -296,15 +312,18 @@ fn watch_wall_close<R: Runtime>(app: &AppHandle<R>, label: String) {
     });
 }
 
+/// Adressen som huvudfönstret visar: motorn på datorn eller församlingens planeringsapp.
+fn active_base<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let s = app.state::<AppState>().settings.lock().unwrap().clone();
+    if s.local_active() {
+        engine::base_url(app)
+    } else {
+        s.active_connection().map(|c| c.url.clone())
+    }
+}
+
 fn open_wall<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    let base = app
-        .state::<AppState>()
-        .settings
-        .lock()
-        .unwrap()
-        .active_connection()
-        .map(|c| c.url.clone())
-        .ok_or("Välj en församling under Inställningar först.")?;
+    let base = active_base(app).ok_or("Välj en församling under Inställningar först.")?;
     let url = Url::parse(&format!("{base}/projektor")).map_err(|e| e.to_string())?;
     build_wall(app, url, None).map(|_| ()).map_err(|e| e.to_string())
 }
@@ -322,6 +341,22 @@ fn wall_open(app: AppHandle) -> Result<(), String> {
     open_wall(&app)
 }
 
+#[tauri::command]
+fn engine_available() -> bool {
+    engine::available()
+}
+
+#[tauri::command]
+fn show_settings(app: AppHandle) {
+    open_settings(&app)
+}
+
+/// Försök igen (från startsidan när motorn inte startade).
+#[tauri::command]
+fn retry(app: AppHandle) -> Result<(), String> {
+    show_active(&app)
+}
+
 // ---------------------------------------------------------------------------
 // Huvudfönstret och anslutningar
 // ---------------------------------------------------------------------------
@@ -330,9 +365,49 @@ fn tech_url(c: &Connection) -> Option<Url> {
     Url::parse(&format!("{}/teknik", c.url)).ok()
 }
 
+/// Startar motorn i bakgrunden (en "startar"-sida visas så länge) och visar sedan Teknikerläget.
+fn show_local<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let main = app.get_webview_window(MAIN).ok_or("Huvudfönstret saknas.")?;
+    let _ = main.set_title("Teknikerläget – den här datorn");
+    if let Some(start) = engine::start_url(app, "/teknik") {
+        // Redan igång.
+        let url = Url::parse(&start).map_err(|e| e.to_string())?;
+        *state.allowed_origin.lock().unwrap() = Some(origin_of(&url));
+        return main.navigate(url).map_err(|e| e.to_string());
+    }
+    let wait = Url::parse(&format!("{LOCAL_ORIGIN}/{STARTING_PAGE}")).map_err(|e| e.to_string())?;
+    let _ = main.navigate(wait);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = engine::ensure_started(&app).and_then(|_| engine::start_url(&app, "/teknik").ok_or_else(|| "Motorn startade inte.".to_string()));
+        let Some(main) = app.get_webview_window(MAIN) else { return };
+        match result.and_then(|u| Url::parse(&u).map_err(|e| e.to_string())) {
+            Ok(url) => {
+                *app.state::<AppState>().allowed_origin.lock().unwrap() = Some(origin_of(&url));
+                let _ = main.navigate(url);
+                let open = app.state::<AppState>().settings.lock().unwrap().open_wall_on_start;
+                if open && !app.state::<AppState>().started_wall.swap(true, Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(800));
+                    let _ = open_wall(&app);
+                }
+            }
+            Err(e) => {
+                let mut url = Url::parse(&format!("{LOCAL_ORIGIN}/{STARTING_PAGE}")).unwrap();
+                url.query_pairs_mut().append_pair("fel", &e);
+                let _ = main.navigate(url);
+            }
+        }
+    });
+    Ok(())
+}
+
 /// Låter huvudfönstret visa den valda församlingen (eller inställningarna om ingen är vald).
 fn show_active<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let state = app.state::<AppState>();
+    if state.settings.lock().unwrap().local_active() {
+        return show_local(app);
+    }
     let target = state.settings.lock().unwrap().active_connection().and_then(tech_url);
     let main = app.get_webview_window(MAIN).ok_or("Huvudfönstret saknas.")?;
     match target {
@@ -366,11 +441,15 @@ fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, mut settings
             c.name = c.url.trim_start_matches("https://").to_string();
         }
     }
-    if settings.active.as_ref().is_some_and(|a| !settings.connections.iter().any(|c| &c.id == a)) {
+    if settings.active.as_ref().is_some_and(|a| a != LOCAL_ID && !settings.connections.iter().any(|c| &c.id == a)) {
         settings.active = None;
     }
     if settings.active.is_none() {
-        settings.active = settings.connections.first().map(|c| c.id.clone());
+        settings.active = if engine::available() {
+            Some(LOCAL_ID.to_string())
+        } else {
+            settings.connections.first().map(|c| c.id.clone())
+        };
     }
     write_settings(&app, &settings)?;
 
@@ -391,7 +470,7 @@ fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, mut settings
 fn connect(app: AppHandle, state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
     {
         let mut s = state.settings.lock().unwrap();
-        if !s.connections.iter().any(|c| c.id == id) {
+        if id != LOCAL_ID && !s.connections.iter().any(|c| c.id == id) {
             return Err("Församlingen finns inte längre.".into());
         }
         s.active = Some(id);
@@ -538,7 +617,10 @@ pub fn run() {
             connect,
             list_monitors,
             identify_monitors,
-            wall_open
+            wall_open,
+            show_settings,
+            engine_available,
+            retry
         ])
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(|app| {
@@ -550,19 +632,24 @@ pub fn run() {
                 allowed_origin: allowed.clone(),
                 wall_label: Mutex::new(None),
                 counter: AtomicU32::new(0),
+                started_wall: std::sync::atomic::AtomicBool::new(false),
             });
+            app.manage(engine::Engine::new());
 
-            let start = settings.active_connection().and_then(tech_url);
+            let local = settings.local_active();
+            let start = if local { None } else { settings.active_connection().and_then(tech_url) };
             if let Some(u) = &start {
                 *allowed.lock().unwrap() = Some(origin_of(u));
             }
             let first_url = match &start {
                 Some(u) => WebviewUrl::External(u.clone()),
+                None if local => WebviewUrl::App(STARTING_PAGE.into()),
                 None => WebviewUrl::App(format!("{SETTINGS_PAGE}?forsta=1").into()),
             };
             let title = match settings.active_connection() {
-                Some(c) => format!("Teknikerläget – {}", c.name),
-                None => "Teknikerläget – välj församling".to_string(),
+                Some(c) if !local => format!("Teknikerläget – {}", c.name),
+                _ if local => "Teknikerläget – den här datorn".to_string(),
+                _ => "Teknikerläget – välj församling".to_string(),
             };
 
             let menu = build_menu(&handle)?;
@@ -627,11 +714,18 @@ pub fn run() {
                 }
             });
 
-            if start.is_some() && settings.open_wall_on_start {
+            if local {
+                show_local(&handle)?;
+            } else if start.is_some() && settings.open_wall_on_start {
                 let _ = open_wall(&handle);
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Teknikerläget kunde inte starta");
+        .build(tauri::generate_context!())
+        .expect("Teknikerläget kunde inte starta")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                engine::stop(app);
+            }
+        });
 }

@@ -66,13 +66,14 @@
 
   <section class="welcome" id="welcome" hidden>
     <h2>Välkommen!</h2>
-    <p class="hint" style="margin:0">Lägg till din församlings adress nedan, till exempel <strong>forsamlingsplanering.se</strong>, och tryck <strong>Anslut</strong>. Sedan loggar du in som vanligt.</p>
+    <p class="hint" style="margin:0">Välj <strong>Den här datorn</strong> för att köra Teknikerläget utan internet – fristående eller kopplat till församlingens planeringsapp. Eller lägg till församlingens adress nedan för att öppna planeringsappen direkt på nätet.</p>
   </section>
 
   <section>
-    <h2>Församlingar</h2>
-    <p class="hint">Programmet visar Teknikerläget från den församling som är vald. Du loggar in en gång per församling.</p>
+    <h2>Var Teknikerläget hämtas från</h2>
+    <p class="hint"><strong>Den här datorn</strong> fungerar utan internet och kan kopplas till planeringsappen under <em>Koppling</em>. En församling på nätet visar planeringsappen direkt – då loggar du in som vanligt och behöver internet.</p>
     <ul class="conns" id="conns"></ul>
+    <p class="hint" style="margin:.2rem 0 .5rem">Lägg till en församling på nätet:</p>
     <form class="add" id="add">
       <label>Namn<input type="text" id="name" placeholder="Ekenässjön" autocomplete="off" /></label>
       <label>Adress<input type="text" id="url" placeholder="forsamlingsplanering.se" autocomplete="off" spellcheck="false" required /></label>
@@ -116,6 +117,7 @@
   const $ = (id) => document.getElementById(id);
   const first = new URLSearchParams(location.search).has('forsta');
   let settings = null;
+  let engineAvailable = false;
 
   function msg(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
   function newId() { return Math.random().toString(36).slice(2, 10); }
@@ -124,10 +126,23 @@
   function renderConnections() {
     const ul = $('conns');
     ul.innerHTML = '';
-    if (!settings.connections.length) {
+    if (engineAvailable) {
       const li = document.createElement('li');
-      li.className = 'empty';
-      li.textContent = 'Ingen församling ännu.';
+      const isActive = settings.active === 'lokal';
+      if (isActive) li.className = 'active';
+      const text = document.createElement('div');
+      text.className = 'conn-text';
+      const strong = document.createElement('strong');
+      strong.textContent = 'Den här datorn';
+      if (isActive) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = '  ● vald'; strong.append(b); }
+      const span = document.createElement('span');
+      span.textContent = 'Inbyggd – fungerar utan internet, fristående eller kopplad till planeringsappen';
+      text.append(strong, span);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Anslut';
+      btn.onclick = () => connectTo('lokal');
+      li.append(text, btn);
       ul.append(li);
     }
     for (const c of settings.connections) {
@@ -247,11 +262,10 @@
     $('addBtn').textContent = 'Lägg till';
     const c = { id: newId(), name: $('name').value.trim(), url };
     settings.connections.push(c);
-    if (!settings.active) settings.active = c.id;
     if (await save(true)) {
       $('name').value = ''; $('url').value = '';
       msg($('connMsg'), 'Tillagd. Tryck Anslut för att öppna den.', 'ok');
-      if (first && settings.connections.length === 1) connectTo(settings.active);
+      if (first && settings.connections.length === 1) connectTo(c.id);
     } else {
       settings.connections = settings.connections.filter((x) => x.id !== c.id);
     }
@@ -267,6 +281,7 @@
 
   (async () => {
     settings = await invoke('get_settings');
+    try { engineAvailable = await invoke('engine_available'); } catch { /* äldre */ }
     $('welcome').hidden = !first;
     $('openWallOnStart').checked = !!settings.openWallOnStart;
     $('startWithComputer').checked = !!settings.startWithComputer;

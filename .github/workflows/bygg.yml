@@ -3,6 +3,11 @@ name: Bygg programmet
 # Varje push till main bygger installationsfiler för Windows och Mac och lägger dem
 # under Releases som "Tekniker v<version>". Höj versionen i src-tauri/tauri.conf.json
 # (och Cargo.toml) för att göra en ny release; samma version skriver över filerna.
+#
+# Den inbyggda motorn (planeringsappens server, så att programmet fungerar utan internet)
+# byggs från repot gudstjanstplanering. Det är privat, så det behövs en hemlighet
+# PLANERING_TOKEN (fine-grained token med läsrätt till Contents i gudstjanstplanering).
+# Utan den byggs programmet som förut, utan motor.
 on:
   push:
     branches: [main]
@@ -23,18 +28,58 @@ jobs:
         include:
           - os: windows-latest
             namn: Windows
+            rid: win-x64
+            triple: x86_64-pc-windows-msvc
+            ext: .exe
             args: ""
           - os: macos-15-intel
-            namn: Mac
-            args: "--target universal-apple-darwin"
+            namn: Mac (Intel)
+            rid: osx-x64
+            triple: x86_64-apple-darwin
+            ext: ""
+            args: "--target x86_64-apple-darwin"
+          - os: macos-15-intel
+            namn: Mac (Apple Silicon)
+            rid: osx-arm64
+            triple: aarch64-apple-darwin
+            ext: ""
+            args: "--target aarch64-apple-darwin"
     name: ${{ matrix.namn }}
     runs-on: ${{ matrix.os }}
+    env:
+      HAS_MOTOR: ${{ secrets.PLANERING_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        if: env.HAS_MOTOR == 'true'
+        with:
+          repository: IsakGunnardo/gudstjanstplanering
+          token: ${{ secrets.PLANERING_TOKEN }}
+          path: planering
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - uses: actions/setup-dotnet@v4
+        if: env.HAS_MOTOR == 'true'
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Bygg motorn
+        if: env.HAS_MOTOR == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd planering/client && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund) && npm run build)
+          dotnet publish planering/server/Gudstjanst.Api -c Release -r ${{ matrix.rid }} --self-contained \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+            -p:DebugType=none -o motor-out
+          mkdir -p src-tauri/binaries
+          cp "motor-out/Gudstjanst.Api${{ matrix.ext }}" "src-tauri/binaries/motor-${{ matrix.triple }}${{ matrix.ext }}"
+          rm -rf src-tauri/motor-web && cp -r motor-out/wwwroot src-tauri/motor-web
+          rm -rf planering motor-out
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -43,6 +88,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          key: ${{ matrix.triple }}
 
       - run: npm install
 
@@ -54,7 +100,7 @@ jobs:
           releaseName: Tekniker v__VERSION__
           releaseBody: |
             **Windows:** ladda ner `Tekniker_..._x64-setup.exe` och kör den. Första gången visar Windows "Windows skyddade datorn" – tryck **Mer information** och sedan **Kör ändå**.
-            **Mac:** ladda ner `Tekniker_..._universal.dmg`, dra Tekniker till Program. Första gången: högerklicka på Tekniker och välj **Öppna**.
+            **Mac med Apple-chip (M1 och senare):** ladda ner `Tekniker_..._aarch64.dmg`. **Mac med Intel:** `Tekniker_..._x64.dmg`. Dra Tekniker till Program. Första gången: högerklicka på Tekniker och välj **Öppna**.
           releaseDraft: false
           prerelease: false
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ env.HAS_MOTOR == 'true' && '--config src-tauri/tauri.motor.conf.json' || '' }}
