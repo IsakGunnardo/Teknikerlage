@@ -22,8 +22,6 @@ use tauri_plugin_opener::OpenerExt as _;
 const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
 const SETTINGS_PAGE: &str = "installningar.html";
-/// Väggen "navigerar" hit när den vill stänga sig (se build_wall).
-const CLOSE_WALL_PATH: &str = "/__tekniker-stang-vaggen";
 /// Var programmets egna sidor (ui/) finns.
 #[cfg(windows)]
 const LOCAL_ORIGIN: &str = "http://tauri.localhost";
@@ -245,35 +243,7 @@ fn build_wall<R: Runtime>(
     if let Some(f) = features {
         builder = builder.window_features(f);
     }
-    // Teknikerlägets "Stäng projektorfönster" gör window.close() i väggen. Det ignoreras i ett
-    // programfönster, så vi gör om det till en navigering som programmet fångar och stänger på.
-    let close_app = app.clone();
-    let close_label = label.clone();
-    builder = builder
-        .title("Väggen")
-        .initialization_script(&format!("window.close = function () {{ location.href = '{CLOSE_WALL_PATH}'; }};"))
-        .on_navigation(move |url| {
-            if url.path() != CLOSE_WALL_PATH {
-                return true;
-            }
-            let app = close_app.clone();
-            let label = close_label.clone();
-            // Stäng utanför webbmotorns anrop.
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                let state = app.state::<AppState>();
-                let mut current = state.wall_label.lock().unwrap();
-                if current.as_deref() == Some(label.as_str()) {
-                    *current = None;
-                }
-                drop(current);
-                if let Some(w) = app.get_webview_window(&label) {
-                    let _ = w.set_fullscreen(false);
-                    let _ = w.destroy();
-                }
-            });
-            false
-        });
+    builder = builder.title("Väggen");
     builder = match &monitor {
         Some(m) => {
             let scale = m.scale_factor();
@@ -291,12 +261,39 @@ fn build_wall<R: Runtime>(
     if monitor.is_some() {
         let _ = window.set_fullscreen(true);
     }
-    *state.wall_label.lock().unwrap() = Some(label);
+    *state.wall_label.lock().unwrap() = Some(label.clone());
+    watch_wall_close(app, label);
     // Huvudfönstret behåller fokus, så att teknikern kan bläddra direkt.
     if let Some(main) = app.get_webview_window(MAIN) {
         let _ = main.set_focus();
     }
     Ok(window)
+}
+
+/// Teknikerlägets "Stäng projektorfönster" gör window.close() i väggen, vilket webbmotorn ignorerar
+/// i ett programfönster. Väggsidan sätter då ?stangd=1 i sin adress; här kollar vi adressen och
+/// stänger fönstret på riktigt. Tråden slutar när fönstret är borta.
+fn watch_wall_close<R: Runtime>(app: &AppHandle<R>, label: String) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let Some(w) = app.get_webview_window(&label) else { return };
+        let closed = w.url().map(|u| u.query_pairs().any(|(k, v)| k == "stangd" && v == "1")).unwrap_or(false);
+        if closed {
+            let state = app.state::<AppState>();
+            let mut current = state.wall_label.lock().unwrap();
+            if current.as_deref() == Some(label.as_str()) {
+                *current = None;
+            }
+            drop(current);
+            let _ = w.set_fullscreen(false);
+            let _ = w.destroy();
+            if let Some(main) = app.get_webview_window(MAIN) {
+                let _ = main.set_focus();
+            }
+            return;
+        }
+    });
 }
 
 fn open_wall<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
