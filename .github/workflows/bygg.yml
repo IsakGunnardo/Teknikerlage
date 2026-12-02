@@ -100,7 +100,7 @@ jobs:
           releaseName: Tekniker v__VERSION__
           releaseBody: |
             **Windows:** ladda ner `Tekniker_..._x64-setup.exe` och kör den. Första gången visar Windows "Windows skyddade datorn" – tryck **Mer information** och sedan **Kör ändå**.
-            **Mac med Apple-chip (M1 och senare):** ladda ner `Tekniker_..._aarch64.dmg`. **Mac med Intel:** `Tekniker_..._x64.dmg`. Dra Tekniker till Program. Första gången: högerklicka på Tekniker och välj **Öppna**.
+            **Mac med Apple-chip (M1 och senare):** ladda ner `Tekniker_..._aarch64.dmg`. **Mac med Intel:** `Tekniker_..._x64.dmg`. Dra Tekniker till Program. Första gången: öppna Tekniker, tryck **Klar**, gå till **Systeminställningar → Integritet och säkerhet** och tryck **Öppna ändå**.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }} ${{ env.HAS_MOTOR == 'true' && '--config src-tauri/tauri.motor.conf.json' || '' }}
