@@ -56,6 +56,8 @@ pub struct Settings {
     pub open_wall_on_start: bool,
     pub start_with_computer: bool,
     pub start_fullscreen: bool,
+    /// "Den här datorn" har valts automatiskt en gång (vid första start med motorn). Sedan bestämmer användaren.
+    pub local_offered: bool,
 }
 
 impl Settings {
@@ -89,9 +91,12 @@ fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    // Ny installation (eller ingen församling vald): börja med motorn på den här datorn.
-    if s.active.is_none() && engine::available() {
+    // Första start med motorn (ny installation eller uppdatering från en version utan den): börja på
+    // "Den här datorn" med välkomstsidan. Församlingar på nätet finns kvar under Inställningar.
+    if engine::available() && !s.local_offered {
         s.active = Some(LOCAL_ID.to_string());
+        s.local_offered = true;
+        let _ = write_settings(app, &s);
     }
     s
 }
