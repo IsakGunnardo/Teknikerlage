@@ -22,6 +22,8 @@ use tauri_plugin_opener::OpenerExt as _;
 const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
 const SETTINGS_PAGE: &str = "installningar.html";
+/// Väggen "navigerar" hit när den vill stänga sig (se build_wall).
+const CLOSE_WALL_PATH: &str = "/__tekniker-stang-vaggen";
 /// Var programmets egna sidor (ui/) finns.
 #[cfg(windows)]
 const LOCAL_ORIGIN: &str = "http://tauri.localhost";
@@ -243,7 +245,35 @@ fn build_wall<R: Runtime>(
     if let Some(f) = features {
         builder = builder.window_features(f);
     }
-    builder = builder.title("Väggen");
+    // Teknikerlägets "Stäng projektorfönster" gör window.close() i väggen. Det ignoreras i ett
+    // programfönster, så vi gör om det till en navigering som programmet fångar och stänger på.
+    let close_app = app.clone();
+    let close_label = label.clone();
+    builder = builder
+        .title("Väggen")
+        .initialization_script(&format!("window.close = function () {{ location.href = '{CLOSE_WALL_PATH}'; }};"))
+        .on_navigation(move |url| {
+            if url.path() != CLOSE_WALL_PATH {
+                return true;
+            }
+            let app = close_app.clone();
+            let label = close_label.clone();
+            // Stäng utanför webbmotorns anrop.
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let state = app.state::<AppState>();
+                let mut current = state.wall_label.lock().unwrap();
+                if current.as_deref() == Some(label.as_str()) {
+                    *current = None;
+                }
+                drop(current);
+                if let Some(w) = app.get_webview_window(&label) {
+                    let _ = w.set_fullscreen(false);
+                    let _ = w.destroy();
+                }
+            });
+            false
+        });
     builder = match &monitor {
         Some(m) => {
             let scale = m.scale_factor();
@@ -591,7 +621,14 @@ pub fn run() {
             {
                 app.set_menu(menu)?;
             }
-            builder.build()?;
+            let main = builder.build()?;
+            // Stängs huvudfönstret avslutas programmet, så att väggen inte blir kvar på projektorn.
+            let exit_app = handle.clone();
+            main.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    exit_app.exit(0);
+                }
+            });
 
             if start.is_some() && settings.open_wall_on_start {
                 let _ = open_wall(&handle);
