@@ -1,6 +1,6 @@
 [package]
 name = "tekniker"
-version = "0.2.4"
+version = "0.3.0"
 description = "Teknikerläget från Församlingsplanering som program för Windows och Mac"
 authors = ["Isak Gunnardo"]
 edition = "2021"

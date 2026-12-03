@@ -80,6 +80,12 @@ struct AppState {
     counter: AtomicU32,
     /// Väggen har öppnats automatiskt vid start (görs bara en gång).
     started_wall: std::sync::atomic::AtomicBool,
+    /// Skärmen som väggen visas på just nu (nyckel), eller None (vanligt fönster / ingen vägg).
+    wall_on: Mutex<Option<String>>,
+    /// Väggens skärm försvann (eller den valda skärmen saknades): väggen är gömd tills teknikern valt skärm.
+    wall_lost: std::sync::atomic::AtomicBool,
+    /// En skärm som kopplades in medan väggen var gömd (projektorn tillbaka?).
+    wall_returned: Mutex<Option<String>>,
 }
 
 fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -161,41 +167,51 @@ fn monitors_sorted<R: Runtime>(app: &AppHandle<R>) -> (Vec<Monitor>, Option<Moni
 
 /// Skärmen som ska vara väggen: den som valts i inställningarna, annars första skärmen
 /// som inte är huvudskärmen. None om det bara finns en skärm (då visas väggen i ett vanligt fönster).
-fn wall_monitor<R: Runtime>(app: &AppHandle<R>) -> Option<Monitor> {
+/// Som wall_monitor, men säger också om skärmen som teknikern valt saknas (då ska teknikern välja,
+/// i stället för att väggen hamnar på en gissad skärm).
+fn wall_monitor_checked<R: Runtime>(app: &AppHandle<R>) -> (Option<Monitor>, bool) {
     let (all, primary) = monitors_sorted(app);
     if all.len() < 2 {
-        return None;
+        return (None, false);
     }
     let wanted = app.state::<AppState>().settings.lock().unwrap().wall_monitor.clone();
     if let Some(key) = wanted.filter(|k| !k.is_empty()) {
         if let Some(m) = all.iter().find(|m| monitor_key(m) == key) {
-            return Some(m.clone());
+            return (Some(m.clone()), false);
         }
+        let fallback = all.into_iter().find(|m| primary.as_ref().map_or(true, |p| !same_monitor(m, p)));
+        return (fallback, true);
     }
-    all.into_iter().find(|m| primary.as_ref().map_or(true, |p| !same_monitor(m, p)))
+    (all.into_iter().find(|m| primary.as_ref().map_or(true, |p| !same_monitor(m, p))), false)
 }
 
-#[tauri::command]
-fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
-    let (all, primary) = monitors_sorted(&app);
+fn monitor_infos<R: Runtime>(app: &AppHandle<R>) -> Vec<MonitorInfo> {
+    let (all, primary) = monitors_sorted(app);
     all.iter()
         .enumerate()
         .map(|(i, m)| {
             let is_primary = primary.as_ref().is_some_and(|p| same_monitor(m, p));
             let s = m.size();
+            let name = m.name().map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && !n.starts_with('\\'));
             MonitorInfo {
                 key: monitor_key(m),
                 label: format!(
-                    "Skärm {} – {}×{}{}",
+                    "Skärm {}{} – {}×{}{}",
                     i + 1,
+                    name.map(|n| format!(" ({n})")).unwrap_or_default(),
                     s.width,
                     s.height,
-                    if is_primary { " (huvudskärm)" } else { "" }
+                    if is_primary { " · huvudskärm" } else { "" }
                 ),
                 primary: is_primary,
             }
         })
         .collect()
+}
+
+#[tauri::command]
+fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+    monitor_infos(&app)
 }
 
 /// Visar en stor siffra på varje skärm i några sekunder, så man ser vilken som är vilken.
@@ -258,7 +274,7 @@ fn build_wall<R: Runtime>(
         }
     }
     let label = format!("wall-{}", state.counter.fetch_add(1, Ordering::Relaxed));
-    let monitor = wall_monitor(app);
+    let (monitor, missing) = wall_monitor_checked(app);
 
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url));
     if let Some(f) = features {
@@ -276,13 +292,21 @@ fn build_wall<R: Runtime>(
         // En skärm (t.ex. vid test på en bärbar dator): ett vanligt fönster.
         None => builder.decorations(true).inner_size(1280.0, 720.0),
     };
+    // Den valda skärmen saknas: göm väggen och låt teknikern välja (Teknikerläget visar frågan).
+    if missing {
+        builder = builder.visible(false);
+    }
     let window = builder.build()?;
     #[cfg(not(target_os = "macos"))]
     let _ = window.remove_menu();
-    if monitor.is_some() {
+    if monitor.is_some() && !missing {
         let _ = window.set_fullscreen(true);
     }
     *state.wall_label.lock().unwrap() = Some(label.clone());
+    *state.wall_on.lock().unwrap() = if missing { None } else { monitor.as_ref().map(monitor_key) };
+    state.wall_lost.store(missing, Ordering::Relaxed);
+    *state.wall_returned.lock().unwrap() = None;
+    push_wall_status(app);
     watch_wall_close(app, label);
     // Huvudfönstret behåller fokus, så att teknikern kan bläddra direkt.
     if let Some(main) = app.get_webview_window(MAIN) {
@@ -307,8 +331,11 @@ fn watch_wall_close<R: Runtime>(app: &AppHandle<R>, label: String) {
                 *current = None;
             }
             drop(current);
+            *state.wall_on.lock().unwrap() = None;
+            state.wall_lost.store(false, Ordering::Relaxed);
             let _ = w.set_fullscreen(false);
             let _ = w.destroy();
+            push_wall_status(&app);
             if let Some(main) = app.get_webview_window(MAIN) {
                 let _ = main.set_focus();
             }
@@ -638,7 +665,11 @@ pub fn run() {
                 wall_label: Mutex::new(None),
                 counter: AtomicU32::new(0),
                 started_wall: std::sync::atomic::AtomicBool::new(false),
+                wall_on: Mutex::new(None),
+                wall_lost: std::sync::atomic::AtomicBool::new(false),
+                wall_returned: Mutex::new(None),
             });
+            watch_monitors(app.handle());
             app.manage(engine::Engine::new());
 
             let local = settings.local_active();
@@ -672,6 +703,11 @@ pub fn run() {
                 .fullscreen(settings.start_fullscreen)
                 // Talar om för planeringsappen att den körs i programmet, så att den bara visar Teknikerläget.
                 .initialization_script(concat!("window.__TEKNIKER_APP__ = '", env!("CARGO_PKG_VERSION"), "';"))
+                .on_page_load(|w, payload| {
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                        push_wall_status(w.app_handle());
+                    }
+                })
                 // Huvudfönstret visar bara församlingens egen sida. Andra länkar öppnas i webbläsaren.
                 .on_navigation(move |url| {
                     let scheme = url.scheme();
@@ -692,6 +728,10 @@ pub fn run() {
                 // Teknikerlägets knapp för projektorn gör window.open("/projektor"): öppna väggen
                 // på rätt skärm i helskärm. Andra fönster öppnas i webbläsaren.
                 .on_new_window(move |url, features| {
+                    if url.host_str() == Some(WALL_CONTROL_HOST) {
+                        wall_control(&win_app, &url);
+                        return NewWindowResponse::Deny;
+                    }
                     let same = win_allowed.lock().unwrap().as_deref() == Some(origin_of(&url).as_str());
                     if same && url.path().starts_with("/projektor") {
                         if let Ok(window) = build_wall(&win_app, url.clone(), Some(features)) {
@@ -733,4 +773,151 @@ pub fn run() {
                 engine::stop(app);
             }
         });
+}
+
+// ---------------------------------------------------------------------------
+// Väggens skärm: visa vilken, och upptäck om projektorn kopplas ur
+// ---------------------------------------------------------------------------
+
+/// Teknikerläget ber programmet om saker genom att öppna https://tekniker.invalid/vagg/<vad>.
+/// (Sidan kommer från en server och har inget annat sätt att nå programmet.) Fönstret öppnas aldrig.
+const WALL_CONTROL_HOST: &str = "tekniker.invalid";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WallStatus {
+    /// Väggens fönster finns.
+    open: bool,
+    /// Väggen är gömd för att dess skärm försvann (eller saknades) – teknikern behöver välja skärm.
+    lost: bool,
+    /// Skärmen väggen visas på (None = vanligt fönster, t.ex. när datorn bara har en skärm).
+    monitor: Option<MonitorInfo>,
+    /// Skärmen som valts i inställningarna.
+    chosen: Option<String>,
+    /// En skärm som kopplades in medan väggen var gömd.
+    returned: Option<MonitorInfo>,
+    monitors: Vec<MonitorInfo>,
+}
+
+fn wall_status<R: Runtime>(app: &AppHandle<R>) -> WallStatus {
+    let state = app.state::<AppState>();
+    let monitors = monitor_infos(app);
+    let open = state
+        .wall_label
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|l| app.get_webview_window(l).is_some());
+    let on = state.wall_on.lock().unwrap().clone();
+    let returned = state.wall_returned.lock().unwrap().clone();
+    let find = |k: &Option<String>| k.as_ref().and_then(|k| monitors.iter().find(|m| &m.key == k)).map(|m| MonitorInfo { key: m.key.clone(), label: m.label.clone(), primary: m.primary });
+    let chosen = state.settings.lock().unwrap().wall_monitor.clone();
+    let lost = open && state.wall_lost.load(Ordering::Relaxed);
+    WallStatus {
+        open,
+        lost,
+        monitor: if open { find(&on) } else { None },
+        chosen,
+        returned: find(&returned),
+        monitors,
+    }
+}
+
+/// Skickar väggens status till Teknikerläget (window.__TEKNIKER_WALL__ och händelsen "tekniker-wall").
+fn push_wall_status<R: Runtime>(app: &AppHandle<R>) {
+    let Some(main) = app.get_webview_window(MAIN) else { return };
+    let Ok(json) = serde_json::to_string(&wall_status(app)) else { return };
+    let _ = main.eval(format!(
+        "window.__TEKNIKER_WALL__ = {json}; window.dispatchEvent(new CustomEvent('tekniker-wall'));"
+    ));
+}
+
+/// Flyttar väggen till en skärm, i helskärm, och visar den.
+fn show_wall_on<R: Runtime>(app: &AppHandle<R>, key: &str) {
+    let state = app.state::<AppState>();
+    let (all, _) = monitors_sorted(app);
+    let Some(m) = all.iter().find(|m| monitor_key(m) == key) else { return };
+    let label = state.wall_label.lock().unwrap().clone();
+    if let Some(w) = label.and_then(|l| app.get_webview_window(&l)) {
+        let scale = m.scale_factor();
+        let _ = w.set_fullscreen(false);
+        let _ = w.set_decorations(false);
+        let _ = w.set_position(tauri::LogicalPosition::new(m.position().x as f64 / scale, m.position().y as f64 / scale));
+        let _ = w.set_size(tauri::LogicalSize::new(m.size().width as f64 / scale, m.size().height as f64 / scale));
+        let _ = w.show();
+        let _ = w.set_fullscreen(true);
+        *state.wall_on.lock().unwrap() = Some(key.to_string());
+    }
+    state.wall_lost.store(false, Ordering::Relaxed);
+    *state.wall_returned.lock().unwrap() = None;
+    if let Some(main) = app.get_webview_window(MAIN) {
+        let _ = main.set_focus();
+    }
+}
+
+/// Teknikerläget: "vagg/status" (skicka status) eller "vagg/valj?skarm=<nyckel>" (väggen ska visas där).
+fn wall_control<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    match url.path() {
+        "/vagg/valj" => {
+            let Some(key) = url.query_pairs().find(|(k, _)| k == "skarm").map(|(_, v)| v.to_string()) else { return };
+            if !monitor_infos(app).iter().any(|m| m.key == key) {
+                push_wall_status(app);
+                return;
+            }
+            {
+                let state = app.state::<AppState>();
+                let mut s = state.settings.lock().unwrap();
+                s.wall_monitor = Some(key.clone());
+                let _ = write_settings(app, &s);
+            }
+            show_wall_on(app, &key);
+            push_wall_status(app);
+        }
+        _ => push_wall_status(app),
+    }
+}
+
+/// Tittar efter skärmar som kopplas in och ur. Försvinner väggens skärm göms väggen direkt – annars
+/// flyttar datorn den till teknikerns skärm, i helskärm, ovanpå Teknikerläget.
+fn watch_monitors<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut last: Vec<String> = monitor_infos(&app).into_iter().map(|m| m.key).collect();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            let now: Vec<String> = monitor_infos(&app).into_iter().map(|m| m.key).collect();
+            if now == last {
+                continue;
+            }
+            let added: Vec<String> = now.iter().filter(|k| !last.contains(k)).cloned().collect();
+            last = now.clone();
+            let state = app.state::<AppState>();
+            let label = state.wall_label.lock().unwrap().clone();
+            let wall = label.and_then(|l| app.get_webview_window(&l));
+            let on = state.wall_on.lock().unwrap().clone();
+            if let (Some(w), Some(key)) = (&wall, &on) {
+                if !now.contains(key) {
+                    // Projektorn kopplades ur.
+                    let _ = w.set_fullscreen(false);
+                    let _ = w.hide();
+                    *state.wall_on.lock().unwrap() = None;
+                    state.wall_lost.store(true, Ordering::Relaxed);
+                    if let Some(main) = app.get_webview_window(MAIN) {
+                        let _ = main.set_focus();
+                    }
+                }
+            }
+            if wall.is_some() && state.wall_lost.load(Ordering::Relaxed) {
+                let (_, primary) = monitors_sorted(&app);
+                let (all, _) = monitors_sorted(&app);
+                let back = added.into_iter().find(|k| {
+                    all.iter().any(|m| &monitor_key(m) == k && !primary.as_ref().is_some_and(|p| same_monitor(m, p)))
+                });
+                if back.is_some() {
+                    *state.wall_returned.lock().unwrap() = back;
+                }
+            }
+            push_wall_status(&app);
+        }
+    });
 }
