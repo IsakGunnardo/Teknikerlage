@@ -744,7 +744,8 @@ pub fn run() {
 
             #[cfg(not(target_os = "macos"))]
             {
-                builder = builder.menu(menu);
+                let _ = menu; // ingen menyrad i fönstret – se SHORTCUTS_SCRIPT
+                builder = builder.initialization_script(SHORTCUTS_SCRIPT);
             }
             #[cfg(target_os = "macos")]
             {
@@ -873,9 +874,36 @@ fn wall_control<R: Runtime>(app: &AppHandle<R>, url: &Url) {
             show_wall_on(app, &key);
             push_wall_status(app);
         }
+        // Samma kommandon som i menyn – så att Windows (som inte har någon menyrad i fönstret) kan nå dem.
+        "/app/installningar" => open_settings(app),
+        "/app/fullskarm" => on_menu(app, "fullscreen"),
+        "/app/ladda-om" => on_menu(app, "reload"),
+        "/app/avsluta" => app.exit(0),
+        "/app/vagg-oppna" => on_menu(app, "wall_open"),
+        "/app/vagg-stang" => close_wall(app),
+        "/app/identifiera" => identify(app),
         _ => push_wall_status(app),
     }
 }
+
+/// Windows och Linux: ingen menyrad i fönstret (på Mac ligger menyn i skärmens topp), så att programmet
+/// ser likadant ut. Kortkommandona sköts i stället av sidan och skickas hit som kommandon.
+#[cfg(not(target_os = "macos"))]
+const SHORTCUTS_SCRIPT: &str = r#"
+(function () {
+  if (window.__TEKNIKER_KEYS__) return; window.__TEKNIKER_KEYS__ = true;
+  function send(cmd) { window.open('https://tekniker.invalid/app/' + cmd); }
+  document.addEventListener('keydown', function (e) {
+    var k = (e.key || '').toLowerCase(), cmd = null;
+    if (e.ctrlKey && !e.altKey && k === ',') cmd = 'installningar';
+    else if (k === 'f11') cmd = 'fullskarm';
+    else if (e.ctrlKey && e.shiftKey && k === 'p') cmd = 'vagg-oppna';
+    else if (e.ctrlKey && !e.shiftKey && k === 'q') cmd = 'avsluta';
+    else if ((e.ctrlKey && !e.shiftKey && k === 'r') || k === 'f5') cmd = 'ladda-om';
+    if (cmd) { e.preventDefault(); e.stopPropagation(); send(cmd); }
+  }, true);
+})();
+"#;
 
 /// Tittar efter skärmar som kopplas in och ur. Försvinner väggens skärm göms väggen direkt – annars
 /// flyttar datorn den till teknikerns skärm, i helskärm, ovanpå Teknikerläget.
