@@ -577,16 +577,25 @@ fn open_update<R: Runtime>(app: &AppHandle<R>) {
     let _ = built;
 }
 
+fn friendly_update_error(e: &tauri_plugin_updater::Error) -> String {
+    match e {
+        tauri_plugin_updater::Error::Reqwest(_) | tauri_plugin_updater::Error::Network(_) => {
+            "Ingen kontakt med servern. Kontrollera att datorn är ansluten till internet.".into()
+        }
+        _ => format!("Kunde inte söka efter uppdateringar ({e})."),
+    }
+}
+
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
     use tauri_plugin_updater::UpdaterExt;
     let current = app.package_info().version.to_string();
-    let update = app
-        .updater()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| format!("Kunde inte söka efter uppdateringar: {e}"))?;
+    let update = match app.updater().map_err(|e| e.to_string())?.check().await {
+        Ok(u) => u,
+        // Ingen release med uppdateringsfiler än: det finns alltså inget nytt att hämta.
+        Err(tauri_plugin_updater::Error::ReleaseNotFound) => None,
+        Err(e) => return Err(friendly_update_error(&e)),
+    };
     Ok(match update {
         Some(u) => UpdateInfo { current, version: Some(u.version.clone()), notes: u.body.clone(), date: u.date.map(|d| d.to_string()) },
         None => UpdateInfo { current, version: None, notes: None, date: None },
@@ -599,12 +608,7 @@ async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
 async fn install_update(app: AppHandle) -> Result<(), String> {
     use tauri::Emitter;
     use tauri_plugin_updater::UpdaterExt;
-    let Some(update) = app
-        .updater()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| format!("Kunde inte söka efter uppdateringar: {e}"))?
+    let Some(update) = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| friendly_update_error(&e))?
     else {
         return Err("Det finns ingen ny version.".into());
     };
