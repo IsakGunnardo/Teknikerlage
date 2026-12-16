@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Uppdateringar – Teknikerläget</title>
+<style>
+  @font-face { font-family: "Inter Variable"; src: url(inter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "Inter Variable"; src: url(inter-ext.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  :root { --accent: #3FA585; --accent-ink: #0B1F18; --bg: #0F1513; --surface: #121A17; --ink: #E8EFEB; --muted: #7FA697; --line: #2E3D36; --sel: #1E2B25; --danger: #FF8A80; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 480px; margin: 0 auto; padding: 1.6rem 1.4rem 2rem; display: flex; flex-direction: column; gap: 1rem; min-height: 100vh; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  .muted { color: var(--muted); margin: 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; display: flex; flex-direction: column; gap: .6rem; }
+  .row { display: flex; justify-content: space-between; gap: 1rem; font-size: .95rem; }
+  .row span:first-child { color: var(--muted); }
+  .row b { font-variant-numeric: tabular-nums; }
+  .status { display: flex; gap: .7rem; align-items: center; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--accent); } .dot.new { background: #F0C25C; } .dot.bad { background: var(--danger); }
+  .notes { white-space: pre-wrap; font-size: .88rem; color: #B6C6BE; max-height: 8rem; overflow: auto; margin: 0; }
+  .bar { height: 8px; border-radius: 99px; background: var(--sel); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .actions { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: auto; }
+  button { font: inherit; font-weight: 600; border-radius: 10px; padding: .6rem 1.1rem; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  button.secondary { background: var(--sel); color: var(--ink); border-color: var(--line); }
+  button:disabled { opacity: .55; cursor: default; }
+  .err { color: var(--danger); font-size: .9rem; margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Uppdateringar</h1>
+    <p class="muted">Nya versioner av Teknikerläget installeras här, utan att du behöver ladda ner något.</p>
+  </div>
+  <div class="card">
+    <div class="row"><span>Installerad version</span><b id="current">–</b></div>
+    <div class="status"><span class="dot" id="dot"></span><span id="status">Söker efter uppdateringar …</span></div>
+    <p class="notes" id="notes" hidden></p>
+    <div class="bar" id="bar" hidden><i id="fill"></i></div>
+    <p class="err" id="err" hidden></p>
+  </div>
+  <p class="muted" id="warn" hidden>Programmet startar om när uppdateringen är installerad. Gör det inte mitt under en gudstjänst.</p>
+  <div class="actions">
+    <button id="install" hidden>Installera och starta om</button>
+    <button id="check" class="secondary" hidden>Sök igen</button>
+    <button id="close" class="secondary">Stäng</button>
+  </div>
+</main>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  const $ = (id) => document.getElementById(id);
+  const show = (id, on) => { $(id).hidden = !on; };
+  const mb = (b) => (b / 1e6).toFixed(1).replace('.', ',') + ' MB';
+  function status(text, kind) { $('status').textContent = text; $('dot').className = 'dot' + (kind ? ' ' + kind : ''); }
+
+  async function check() {
+    show('install', false); show('check', false); show('err', false); show('notes', false); show('warn', false);
+    status('Söker efter uppdateringar …');
+    try {
+      const u = await invoke('check_update');
+      $('current').textContent = u.current;
+      if (u.version) {
+        status('Version ' + u.version + ' finns att installera.', 'new');
+        if (u.notes) { $('notes').textContent = u.notes; show('notes', true); }
+        show('install', true); show('warn', true);
+      } else {
+        status('Du har den senaste versionen.', 'ok');
+        show('check', true);
+      }
+    } catch (e) {
+      status('Det gick inte att söka efter uppdateringar.', 'bad');
+      $('err').textContent = String(e); show('err', true); show('check', true);
+    }
+  }
+
+  listen('uppdatering-framsteg', (e) => {
+    const [done, total] = e.payload;
+    show('bar', true);
+    if (total) { $('fill').style.width = Math.min(100, (done / total) * 100) + '%'; status('Laddar ner … ' + mb(done) + ' av ' + mb(total)); }
+    else status('Laddar ner … ' + mb(done));
+  });
+  listen('uppdatering-klar', () => { $('fill').style.width = '100%'; status('Installerad. Startar om …', 'ok'); });
+
+  $('install').onclick = async () => {
+    $('install').disabled = true; $('close').disabled = true; show('check', false); show('err', false);
+    status('Laddar ner …');
+    try { await invoke('install_update'); }
+    catch (e) {
+      status('Uppdateringen misslyckades.', 'bad');
+      $('err').textContent = String(e); show('err', true);
+      $('install').disabled = false; $('close').disabled = false; show('bar', false);
+    }
+  };
+  $('check').onclick = check;
+  $('close').onclick = () => window.__TAURI__.window.getCurrentWindow().close();
+  check();
+</script>
+</body>
+</html>

@@ -9,6 +9,11 @@ name: Bygg programmet
 # och fungerar som på webben. Det är privat, så det behövs en hemlighet PLANERING_TOKEN
 # (fine-grained token med läsrätt till Contents i forsamlingsplanering-flerforsamling).
 # Utan den byggs programmet som förut, utan motor.
+#
+# Uppdateringar i programmet (kugghjulet → Programmet, eller Arkiv → Sök efter uppdateringar): releasen får
+# en latest.json och signerade uppdateringsfiler. Det kräver hemligheten TAURI_SIGNING_PRIVATE_KEY (den
+# privata nyckeln vars publika del står i tauri.conf.json, plugins.updater.pubkey). Utan den byggs
+# programmet ändå, men utan uppdateringsfiler.
 on:
   push:
     branches: [main]
@@ -49,6 +54,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       HAS_MOTOR: ${{ secrets.PLANERING_TOKEN != '' }}
+      HAS_SIGNING: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -96,12 +102,15 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: Tekniker v__VERSION__
           releaseBody: |
             **Windows:** ladda ner `Tekniker_..._x64-setup.exe` och kör den. Första gången visar Windows "Windows skyddade datorn" – tryck **Mer information** och sedan **Kör ändå**.
+            **Har du redan version 0.4.1 eller senare?** Då behöver du inte ladda ner något: kugghjulet → Programmet → Sök efter uppdateringar.
             **Mac med Apple-chip (M1 och senare):** ladda ner `Tekniker_..._aarch64.dmg`. **Mac med Intel:** `Tekniker_..._x64.dmg`. Dra Tekniker till Program. Första gången: öppna Tekniker, tryck **Klar**, gå till **Systeminställningar → Integritet och säkerhet** och tryck **Öppna ändå**.
           releaseDraft: false
           prerelease: false
-          args: ${{ matrix.args }} ${{ env.HAS_MOTOR == 'true' && '--config src-tauri/tauri.motor.conf.json' || '' }}
+          args: ${{ matrix.args }} ${{ env.HAS_MOTOR == 'true' && '--config src-tauri/tauri.motor.conf.json' || '' }} ${{ env.HAS_SIGNING == 'true' && '--config src-tauri/tauri.updater.conf.json' || '' }}

@@ -60,3 +60,11 @@ Inställningarna sparas i `installningar.json` i programmets mapp
 - Automatiska uppdateringar av programmet.
 - Signering (slipper varningsrutan i Windows).
 - Helt fristående läge: gudstjänsterna sparas lokalt via parkoppling, så att allt fungerar utan nät.
+
+## Uppdateringar i programmet (från 0.4.1)
+
+Kugghjulet → Programmet → Sök efter uppdateringar (eller Arkiv → Sök efter uppdateringar …) hämtar
+`latest.json` från senaste releasen, kontrollerar signaturen mot den publika nyckeln i `tauri.conf.json`
+och installerar den nya versionen. För att releaser ska få uppdateringsfiler behövs hemligheten
+`TAURI_SIGNING_PRIVATE_KEY` i repot (och `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` om nyckeln har lösenord).
+Höj versionen i `tauri.conf.json` och `Cargo.toml` för varje ny version, annars hittar programmet ingen uppdatering.

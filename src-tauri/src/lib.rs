@@ -27,6 +27,8 @@ use tauri_plugin_opener::OpenerExt as _;
 const MAIN: &str = "main";
 const SETTINGS: &str = "settings";
 const SETTINGS_PAGE: &str = "installningar.html";
+const UPDATE: &str = "uppdatering";
+const UPDATE_PAGE: &str = "uppdatering.html";
 const STARTING_PAGE: &str = "startar.html";
 /// "Församlingen" som är programmets inbyggda motor på den här datorn.
 pub const LOCAL_ID: &str = "lokal";
@@ -543,6 +545,88 @@ fn open_settings<R: Runtime>(app: &AppHandle<R>) {
 }
 
 // ---------------------------------------------------------------------------
+// Uppdateringar: nya versioner hämtas från GitHub-releasen (latest.json), kontrolleras mot
+// programmets publika nyckel och installeras utan att man behöver ladda ner något själv.
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+struct UpdateInfo {
+    current: String,
+    version: Option<String>,
+    notes: Option<String>,
+    date: Option<String>,
+}
+
+fn open_update<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(UPDATE) {
+        let _ = w.set_focus();
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, UPDATE, WebviewUrl::App(UPDATE_PAGE.into()))
+        .title("Uppdateringar")
+        .background_color(BG)
+        .theme(Some(tauri::Theme::Dark))
+        .inner_size(520.0, 460.0)
+        .min_inner_size(420.0, 380.0)
+        .build();
+    #[cfg(not(target_os = "macos"))]
+    if let Ok(w) = built {
+        let _ = w.remove_menu();
+    }
+    #[cfg(target_os = "macos")]
+    let _ = built;
+}
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let current = app.package_info().version.to_string();
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| format!("Kunde inte söka efter uppdateringar: {e}"))?;
+    Ok(match update {
+        Some(u) => UpdateInfo { current, version: Some(u.version.clone()), notes: u.body.clone(), date: u.date.map(|d| d.to_string()) },
+        None => UpdateInfo { current, version: None, notes: None, date: None },
+    })
+}
+
+/// Laddar ner och installerar den nya versionen. Skickar "uppdatering-framsteg" (hämtat, totalt) under tiden
+/// och startar om programmet när den är installerad.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    use tauri::Emitter;
+    use tauri_plugin_updater::UpdaterExt;
+    let Some(update) = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| format!("Kunde inte söka efter uppdateringar: {e}"))?
+    else {
+        return Err("Det finns ingen ny version.".into());
+    };
+    let mut done: u64 = 0;
+    let progress_app = app.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                done += chunk as u64;
+                let _ = progress_app.emit_to(UPDATE, "uppdatering-framsteg", (done, total));
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| format!("Uppdateringen misslyckades: {e}"))?;
+    let _ = app.emit_to(UPDATE, "uppdatering-klar", ());
+    // Ge sidan en stund att visa "Startar om …".
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    app.restart();
+}
+
+// ---------------------------------------------------------------------------
 // Meny
 // ---------------------------------------------------------------------------
 
@@ -550,6 +634,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let settings = MenuItemBuilder::with_id("settings", "Inställningar …")
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
+    let updates = MenuItemBuilder::with_id("updates", "Sök efter uppdateringar …").build(app)?;
     let reload = MenuItemBuilder::with_id("reload", "Ladda om").accelerator("CmdOrCtrl+R").build(app)?;
     let fullscreen = MenuItemBuilder::with_id("fullscreen", "Helskärm").accelerator("F11").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Avsluta").accelerator("CmdOrCtrl+Q").build(app)?;
@@ -561,6 +646,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let arkiv = SubmenuBuilder::new(app, "Arkiv")
         .item(&settings)
+        .item(&updates)
         .separator()
         .item(&reload)
         .item(&fullscreen)
@@ -590,6 +676,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     {
         let app_menu = SubmenuBuilder::new(app, "Tekniker")
             .about(None)
+            .item(&updates)
             .separator()
             .item(&settings)
             .separator()
@@ -608,6 +695,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
         "settings" => open_settings(app),
+        "updates" => open_update(app),
         "reload" => {
             if let Some(w) = app.get_webview_window(MAIN) {
                 let _ = w.reload();
@@ -647,6 +735,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .invoke_handler(tauri::generate_handler![
             get_settings,
@@ -657,7 +746,9 @@ pub fn run() {
             wall_open,
             show_settings,
             engine_available,
-            retry
+            retry,
+            check_update,
+            install_update
         ])
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(|app| {
@@ -884,6 +975,7 @@ fn wall_control<R: Runtime>(app: &AppHandle<R>, url: &Url) {
         }
         // Samma kommandon som i menyn – så att Windows (som inte har någon menyrad i fönstret) kan nå dem.
         "/app/installningar" => open_settings(app),
+        "/app/uppdatera" => open_update(app),
         "/app/fullskarm" => on_menu(app, "fullscreen"),
         "/app/ladda-om" => on_menu(app, "reload"),
         "/app/avsluta" => app.exit(0),
