@@ -38,13 +38,13 @@ jobs:
             triple: x86_64-pc-windows-msvc
             ext: .exe
             args: ""
-          - os: macos-15-intel
+          - os: macos-15
             namn: Mac (Intel)
             rid: osx-x64
             triple: x86_64-apple-darwin
             ext: ""
             args: "--target x86_64-apple-darwin"
-          - os: macos-15-intel
+          - os: macos-15
             namn: Mac (Apple Silicon)
             rid: osx-arm64
             triple: aarch64-apple-darwin
@@ -90,7 +90,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.os == 'macos-15-intel' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
