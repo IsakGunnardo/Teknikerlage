@@ -99,6 +99,16 @@ jobs:
 
       - run: npm install
 
+      - name: Läs nyheter
+        id: nyheter
+        shell: bash
+        run: |
+          {
+            echo 'text<<NYHETER_SLUT'
+            cat NYHETER.md
+            echo 'NYHETER_SLUT'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -107,10 +117,8 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: Tekniker v__VERSION__
-          releaseBody: |
-            **Windows:** ladda ner `Tekniker_..._x64-setup.exe` och kör den. Första gången visar Windows "Windows skyddade datorn" – tryck **Mer information** och sedan **Kör ändå**.
-            **Har du redan version 0.4.1 eller senare?** Då behöver du inte ladda ner något: kugghjulet → Programmet → Sök efter uppdateringar.
-            **Mac med Apple-chip (M1 och senare):** ladda ner `Tekniker_..._aarch64.dmg`. **Mac med Intel:** `Tekniker_..._x64.dmg`. Dra Tekniker till Program. Första gången: öppna Tekniker, tryck **Klar**, gå till **Systeminställningar → Integritet och säkerhet** och tryck **Öppna ändå**.
+          # Visas i programmets uppdateringsfönster: skriv vad som är nytt i NYHETER.md inför varje version.
+          releaseBody: ${{ steps.nyheter.outputs.text }}
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }} ${{ env.HAS_MOTOR == 'true' && '--config src-tauri/tauri.motor.conf.json' || '' }} ${{ env.HAS_SIGNING == 'true' && '--config src-tauri/tauri.updater.conf.json' || '' }}

@@ -21,6 +21,7 @@
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
   .dot.ok { background: var(--accent); } .dot.new { background: #F0C25C; } .dot.bad { background: var(--danger); }
   .notes { white-space: pre-wrap; font-size: .88rem; color: #B6C6BE; max-height: 8rem; overflow: auto; margin: 0; }
+  .noteslabel { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: .3rem 0 .25rem; }
   .bar { height: 8px; border-radius: 99px; background: var(--sel); overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .actions { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: auto; }
@@ -40,7 +41,7 @@
   <div class="card">
     <div class="row"><span>Installerad version</span><b id="current">–</b></div>
     <div class="status"><span class="dot" id="dot"></span><span id="status">Söker efter uppdateringar …</span></div>
-    <p class="notes" id="notes" hidden></p>
+    <div id="noteswrap" hidden><div class="noteslabel">Nytt i den här versionen</div><p class="notes" id="notes"></p></div>
     <div class="bar" id="bar" hidden><i id="fill"></i></div>
     <p class="err" id="err" hidden></p>
   </div>
@@ -60,14 +61,14 @@
   function status(text, kind) { $('status').textContent = text; $('dot').className = 'dot' + (kind ? ' ' + kind : ''); }
 
   async function check() {
-    show('install', false); show('check', false); show('err', false); show('notes', false); show('warn', false);
+    show('install', false); show('check', false); show('err', false); show('noteswrap', false); show('warn', false);
     status('Söker efter uppdateringar …');
     try {
       const u = await invoke('check_update');
       $('current').textContent = u.current;
       if (u.version) {
         status('Version ' + u.version + ' finns att installera.', 'new');
-        if (u.notes) { $('notes').textContent = u.notes; show('notes', true); }
+        if (u.notes) { $('notes').textContent = u.notes; show('noteswrap', true); }
         show('install', true); show('warn', true);
       } else {
         status('Du har den senaste versionen.', 'ok');

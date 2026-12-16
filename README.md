@@ -67,4 +67,4 @@ Kugghjulet → Programmet → Sök efter uppdateringar (eller Arkiv → Sök eft
 `latest.json` från senaste releasen, kontrollerar signaturen mot den publika nyckeln i `tauri.conf.json`
 och installerar den nya versionen. För att releaser ska få uppdateringsfiler behövs hemligheten
 `TAURI_SIGNING_PRIVATE_KEY` i repot (och `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` om nyckeln har lösenord).
-Höj versionen i `tauri.conf.json` och `Cargo.toml` för varje ny version, annars hittar programmet ingen uppdatering.
+Höj versionen i `tauri.conf.json` och `Cargo.toml` för varje ny version, annars hittar programmet ingen uppdatering. Skriv vad som är nytt i `NYHETER.md` (vanlig text, en rad per nyhet): det blir releasetexten och visas i programmets uppdateringsfönster.

@@ -1,0 +1,2 @@
+- Tydligare besked när du söker efter uppdateringar, till exempel när datorn saknar internet.
+- Uppdateringsfönstret visar vad som är nytt i varje version.
