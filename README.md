@@ -49,6 +49,12 @@ Inställningarna sparas i `installningar.json` i programmets mapp
 - Församlingens webbsida får inga rättigheter i programmet. Bara programmets egna sidor (inställningarna) kan anropa det.
 - Inloggningen sparas av webbmotorn, en per församling, precis som i en webbläsare.
 
+## Version 0.4.0
+
+- Teknikerläget har den nya designen (ordning – bilder – väggen, bibliotek med flikar). Den kommer från planeringsappen, så den syns direkt mot församlingar på nätet.
+- Den inbyggda motorn (Den här datorn, utan internet) byggs nu från forsamlingsplanering-flerforsamling, så att den ser likadan ut.
+- Programmets egna sidor (inställningar, start, identifiera skärmar) har samma mörkgröna färger, och fönstren blinkar inte vitt när de laddar.
+
 ## Nästa steg (plan)
 
 - Automatiska uppdateringar av programmet.

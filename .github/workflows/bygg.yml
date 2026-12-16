@@ -5,8 +5,9 @@ name: Bygg programmet
 # (och Cargo.toml) för att göra en ny release; samma version skriver över filerna.
 #
 # Den inbyggda motorn (planeringsappens server, så att programmet fungerar utan internet)
-# byggs från repot gudstjanstplanering. Det är privat, så det behövs en hemlighet
-# PLANERING_TOKEN (fine-grained token med läsrätt till Contents i gudstjanstplanering).
+# byggs från repot forsamlingsplanering-flerforsamling, så att Teknikerläget utan internet ser ut
+# och fungerar som på webben. Det är privat, så det behövs en hemlighet PLANERING_TOKEN
+# (fine-grained token med läsrätt till Contents i forsamlingsplanering-flerforsamling).
 # Utan den byggs programmet som förut, utan motor.
 on:
   push:
@@ -54,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
         if: env.HAS_MOTOR == 'true'
         with:
-          repository: IsakGunnardo/gudstjanstplanering
+          repository: IsakGunnardo/forsamlingsplanering-flerforsamling
           token: ${{ secrets.PLANERING_TOKEN }}
           path: planering
 

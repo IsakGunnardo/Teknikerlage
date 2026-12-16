@@ -18,6 +18,9 @@ use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::webview::{NewWindowFeatures, NewWindowResponse};
 use tauri::window::Monitor;
 use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+/// Teknikerlägets bakgrundsfärg (#0F1513).
+const BG: tauri::window::Color = tauri::window::Color(15, 21, 19, 255);
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_opener::OpenerExt as _;
 
@@ -526,6 +529,8 @@ fn open_settings<R: Runtime>(app: &AppHandle<R>) {
     }
     let built = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App(SETTINGS_PAGE.into()))
         .title("Inställningar")
+        .background_color(BG)
+        .theme(Some(tauri::Theme::Dark))
         .inner_size(760.0, 700.0)
         .min_inner_size(520.0, 480.0)
         .build();
@@ -697,6 +702,9 @@ pub fn run() {
             #[allow(unused_mut)]
             let mut builder = WebviewWindowBuilder::new(app, MAIN, first_url)
                 .title(title)
+                // Samma mörkgröna färg som Teknikerläget, så att fönstret inte blinkar vitt när det laddar.
+                .background_color(BG)
+                .theme(Some(tauri::Theme::Dark))
                 .inner_size(1400.0, 900.0)
                 .min_inner_size(900.0, 600.0)
                 .maximized(true)
