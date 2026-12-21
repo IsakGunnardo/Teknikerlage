@@ -406,7 +406,7 @@ fn tech_url(c: &Connection) -> Option<Url> {
 fn show_local<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let state = app.state::<AppState>();
     let main = app.get_webview_window(MAIN).ok_or("Huvudfönstret saknas.")?;
-    let _ = main.set_title("Teknikerläget – den här datorn");
+    let _ = main.set_title("Unisono - Stage – den här datorn");
     if let Some(start) = engine::start_url(app, "/teknik") {
         // Redan igång.
         let url = Url::parse(&start).map_err(|e| e.to_string())?;
@@ -451,13 +451,13 @@ fn show_active<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         Some(url) => {
             *state.allowed_origin.lock().unwrap() = Some(origin_of(&url));
             if let Some(name) = state.settings.lock().unwrap().active_connection().map(|c| c.name.clone()) {
-                let _ = main.set_title(&format!("Teknikerläget – {name}"));
+                let _ = main.set_title(&format!("Unisono - Stage – {name}"));
             }
             main.navigate(url).map_err(|e| e.to_string())
         }
         None => {
             *state.allowed_origin.lock().unwrap() = None;
-            let _ = main.set_title("Teknikerläget – välj församling");
+            let _ = main.set_title("Unisono - Stage – välj församling");
             let url = Url::parse(&format!("{LOCAL_ORIGIN}/{SETTINGS_PAGE}?forsta=1")).map_err(|e| e.to_string())?;
             main.navigate(url).map_err(|e| e.to_string())
         }
@@ -678,7 +678,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let mut menu = MenuBuilder::new(app);
     #[cfg(target_os = "macos")]
     {
-        let app_menu = SubmenuBuilder::new(app, "Tekniker")
+        let app_menu = SubmenuBuilder::new(app, "Unisono - Stage")
             .about(None)
             .item(&updates)
             .separator()
@@ -783,9 +783,9 @@ pub fn run() {
                 None => WebviewUrl::App(format!("{SETTINGS_PAGE}?forsta=1").into()),
             };
             let title = match settings.active_connection() {
-                Some(c) if !local => format!("Teknikerläget – {}", c.name),
-                _ if local => "Teknikerläget – den här datorn".to_string(),
-                _ => "Teknikerläget – välj församling".to_string(),
+                Some(c) if !local => format!("Unisono - Stage – {}", c.name),
+                _ if local => "Unisono - Stage – den här datorn".to_string(),
+                _ => "Unisono - Stage – välj församling".to_string(),
             };
 
             let menu = build_menu(&handle)?;
@@ -871,7 +871,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Teknikerläget kunde inte starta")
+        .expect("Unisono - Stage kunde inte starta")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 engine::stop(app);

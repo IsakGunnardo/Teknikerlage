@@ -116,7 +116,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
-          releaseName: Tekniker v__VERSION__
+          releaseName: Unisono - Stage v__VERSION__
           # Visas i programmets uppdateringsfönster: skriv vad som är nytt i NYHETER.md inför varje version.
           releaseBody: ${{ steps.nyheter.outputs.text }}
           releaseDraft: false
