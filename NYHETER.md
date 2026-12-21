@@ -1,2 +1,1 @@
-- Programmet heter nu Unisono - Stage.
-- Samma nya namn i planeringsappen: Unisono - Planning, Stage och Member.
+- Stage överallt: startsidan, menyn och rubriken säger nu Stage i stället för Tekniker och Teknikerläge.
