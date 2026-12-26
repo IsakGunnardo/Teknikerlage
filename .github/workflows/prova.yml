@@ -1,0 +1,64 @@
+name: Prova namnbytet
+on:
+  push:
+    branches: ["prova/**"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri -> target, key: prova }
+      - run: npm install
+      - run: npx tauri build --bundles nsis
+      - name: Från 0.4.6 till det nya namnet
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $un = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+          $sm = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+          $dk = [Environment]::GetFolderPath('Desktop')
+          $data = "$env:APPDATA\se.forsamlingsplanering.tekniker"
+          function Vis($t) { Write-Host "== $t"; Get-ChildItem $un | % { $_.PSChildName } | ? { $_ -match 'Tekniker|Unisono' }; Get-ChildItem $sm,$dk -Filter *.lnk -ea 0 | ? Name -match 'Tekniker|Unisono' | % FullName; Get-ChildItem $env:LOCALAPPDATA | ? Name -match 'Tekniker|Unisono' | % FullName }
+          function Krav($v, $t) { if (-not $v) { throw "FEL: $t" }; Write-Host "ok: $t" }
+          gh release download v0.4.6 -R IsakGunnardo/Teknikerlage -p '*-setup.exe' -D old
+          $old = (Get-ChildItem old\*.exe).FullName
+          $new = (Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe).FullName
+          Write-Host $new
+          Start-Process $old '/S' -Wait
+          Vis 'efter 0.4.6'
+          Krav (Test-Path "$env:LOCALAPPDATA\Tekniker\tekniker.exe") 'gamla programmet finns'
+          New-Item $data -ItemType Directory -Force | Out-Null; 'x' | Set-Content "$data\prov.txt"
+          Set-ItemProperty $run 'Tekniker' "$env:LOCALAPPDATA\Tekniker\tekniker.exe"
+          Start-Process "$env:LOCALAPPDATA\Tekniker\tekniker.exe"; Start-Sleep 8
+          Write-Host 'igång:' (Get-Process | ? Path -like "$env:LOCALAPPDATA\Tekniker\*" | % Name)
+          # Samma flaggor som programmets egen uppdatering.
+          Start-Process $new '/P /UPDATE' -Wait
+          Vis 'efter uppdateringen'
+          $dir = "$env:LOCALAPPDATA\Unisono - Stage"
+          Krav (Test-Path "$dir\tekniker.exe") 'nya programmet finns'
+          Krav (-not (Test-Path "$env:LOCALAPPDATA\Tekniker")) 'gamla mappen är borta'
+          Krav (-not (Test-Path "$un\Tekniker")) 'gamla posten i Appar är borta'
+          Krav ((Get-ItemProperty "$un\Unisono - Stage").DisplayName -eq 'Unisono - Stage') 'nya posten i Appar'
+          Krav (Test-Path "$sm\Unisono - Stage.lnk") 'ny genväg i Startmenyn'
+          Krav (Test-Path "$dk\Unisono - Stage.lnk") 'ny genväg på skrivbordet'
+          Krav (-not (Test-Path "$sm\Tekniker.lnk")) 'gamla genvägen i Startmenyn är borta'
+          Krav (-not (Test-Path "$dk\Tekniker.lnk")) 'gamla genvägen på skrivbordet är borta'
+          Krav ((Get-ItemProperty $run).'Unisono - Stage' -eq "`"$dir\tekniker.exe`"") 'Starta med datorn följer med'
+          Krav ($null -eq (Get-ItemProperty $run).Tekniker) 'gamla autostarten är borta'
+          Krav (Test-Path "$data\prov.txt") 'användarens data finns kvar'
+          $mal = (New-Object -ComObject WScript.Shell).CreateShortcut("$sm\Unisono - Stage.lnk").TargetPath
+          Krav ($mal -eq "$dir\tekniker.exe") 'genvägen pekar rätt'
+          # Nästa uppdatering, och en vanlig avinstallation.
+          Start-Process $new '/P /UPDATE' -Wait
+          Krav ((Test-Path "$dir\tekniker.exe") -and (Test-Path "$sm\Unisono - Stage.lnk")) 'nästa uppdatering'
+          Start-Process "$dir\uninstall.exe" '/S' -Wait; Start-Sleep 5
+          Krav (-not (Test-Path "$sm\Unisono - Stage.lnk")) 'avinstallation'
