@@ -62,3 +62,19 @@ jobs:
           Krav ((Test-Path "$dir\tekniker.exe") -and (Test-Path "$sm\Unisono - Stage.lnk")) 'nästa uppdatering'
           Start-Process "$dir\uninstall.exe" '/S' -Wait; Start-Sleep 5
           Krav (-not (Test-Path "$sm\Unisono - Stage.lnk")) 'avinstallation'
+
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri -> target, key: prova }
+      - run: npm install
+      - run: npx tauri build --bundles app,dmg
+      - run: |
+          cd src-tauri/target/release/bundle
+          ls macos dmg
+          plutil -p "macos/Unisono - Stage.app/Contents/Info.plist" | grep -E "Name|Identifier"

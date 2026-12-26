@@ -402,6 +402,17 @@ fn tech_url(c: &Connection) -> Option<Url> {
     Url::parse(&format!("{}/teknik", c.url)).ok()
 }
 
+/// Programmet hette "Tekniker" till och med 0.4.6 och "Starta med datorn" sparades under det namnet.
+/// Flytta över det, så att programmet inte startar två gånger. (I Windows sköter installationen det.)
+#[cfg(target_os = "macos")]
+fn move_old_autostart(app: &AppHandle, wanted: bool) {
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let old = std::path::Path::new(&home).join("Library/LaunchAgents/Tekniker.plist");
+    if old.exists() && std::fs::remove_file(&old).is_ok() && wanted {
+        let _ = app.autolaunch().enable();
+    }
+}
+
 /// Startar motorn i bakgrunden (en "startar"-sida visas så länge) och visar sedan Teknikerläget.
 fn show_local<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let state = app.state::<AppState>();
@@ -758,6 +769,8 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let settings = load_settings(&handle);
+            #[cfg(target_os = "macos")]
+            move_old_autostart(&handle, settings.start_with_computer);
             let allowed = Arc::new(Mutex::new(None::<String>));
             app.manage(AppState {
                 settings: Mutex::new(settings.clone()),
