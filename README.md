@@ -11,9 +11,9 @@ så det ser ut och fungerar exakt som på webben och uppdateras när webben uppd
 
 Under **Releases** i GitHub finns:
 
-- **Windows:** `Tekniker_<version>_x64-setup.exe`. Installeras för den inloggade användaren (inga adminrättigheter).
+- **Windows:** `Unisono.-.Stage_<version>_x64-setup.exe`. Installeras för den inloggade användaren (inga adminrättigheter).
   Programmet är inte signerat än, så första gången visar Windows *Windows skyddade datorn* → **Mer information** → **Kör ändå**.
-- **Mac:** `Tekniker_<version>_universal.dmg`. Dra Tekniker till Program. Första gången: högerklicka → **Öppna**.
+- **Mac:** `Unisono.-.Stage_<version>_aarch64.dmg` (Apple-chip) eller `_x64.dmg` (Intel). Dra programmet till Program. Första gången: högerklicka → **Öppna**.
 
 ## Använda
 

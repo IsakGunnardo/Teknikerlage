@@ -1,7 +1,7 @@
 name: Bygg programmet
 
 # Varje push till main bygger installationsfiler för Windows och Mac och lägger dem
-# under Releases som "Tekniker v<version>". Höj versionen i src-tauri/tauri.conf.json
+# under Releases som "Unisono - Stage v<version>". Höj versionen i src-tauri/tauri.conf.json
 # (och Cargo.toml) för att göra en ny release; samma version skriver över filerna.
 #
 # Den inbyggda motorn (planeringsappens server, så att programmet fungerar utan internet)
@@ -146,7 +146,9 @@ jobs:
           if [ "$HAS_SIGNING" = "true" ]; then
             mkdir sig && gh release download "v$v" -p '*.sig' -D sig
             url="https://github.com/$GH_REPO/releases/download/v$v"
-            win="Tekniker_${v}_x64-setup.exe"; intel="Tekniker_x64.app.tar.gz"; arm="Tekniker_aarch64.app.tar.gz"
+            # Filerna hittas på slutet av namnet (GitHub byter ut mellanslagen i programmets namn).
+            fil() { local f; f=$(cd sig && ls | grep -E "$1\.sig$"); [ "$(echo "$f" | wc -l)" = 1 ] || { echo "::error::Hittar inte en fil för $1: $f" >&2; exit 1; }; echo "${f%.sig}"; }
+            win=$(fil "_${v}_x64-setup\.exe"); intel=$(fil "_x64\.app\.tar\.gz"); arm=$(fil "_aarch64\.app\.tar\.gz")
             jq -n --arg v "$v" --rawfile notes NYHETER.md --arg nu "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$url" \
               --arg win "$win" --rawfile winsig "sig/$win.sig" \
               --arg intel "$intel" --rawfile intelsig "sig/$intel.sig" \
