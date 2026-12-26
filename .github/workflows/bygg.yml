@@ -120,5 +120,44 @@ jobs:
           # Visas i programmets uppdateringsfönster: skriv vad som är nytt i NYHETER.md inför varje version.
           releaseBody: ${{ steps.nyheter.outputs.text }}
           releaseDraft: false
-          prerelease: false
+          # Släpps först av jobbet "Släpp versionen", när alla byggen är klara.
+          prerelease: true
+          # Listan över uppdateringar skrivs av samma jobb. Skrev varje bygge i den själv kunde två som
+          # blev klara samtidigt skriva över varandra, så att t.ex. Windows aldrig fick uppdateringen (0.4.5).
+          includeUpdaterJson: false
           args: ${{ matrix.args }} ${{ env.HAS_MOTOR == 'true' && '--config src-tauri/tauri.motor.conf.json' || '' }} ${{ env.HAS_SIGNING == 'true' && '--config src-tauri/tauri.updater.conf.json' || '' }}
+
+  # Skriver latest.json (det programmet läser för att hitta uppdateringar) och släpper versionen.
+  # Körs bara om alla byggen lyckades; annars ligger förra versionen kvar som den senaste.
+  slapp:
+    name: Släpp versionen
+    needs: bygg
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HAS_SIGNING: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skriv listan och släpp
+        run: |
+          set -euo pipefail
+          v=$(jq -r .version src-tauri/tauri.conf.json)
+          if [ "$HAS_SIGNING" = "true" ]; then
+            mkdir sig && gh release download "v$v" -p '*.sig' -D sig
+            url="https://github.com/$GH_REPO/releases/download/v$v"
+            win="Tekniker_${v}_x64-setup.exe"; intel="Tekniker_x64.app.tar.gz"; arm="Tekniker_aarch64.app.tar.gz"
+            jq -n --arg v "$v" --rawfile notes NYHETER.md --arg nu "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$url" \
+              --arg win "$win" --rawfile winsig "sig/$win.sig" \
+              --arg intel "$intel" --rawfile intelsig "sig/$intel.sig" \
+              --arg arm "$arm" --rawfile armsig "sig/$arm.sig" '
+              def fil($namn; $sig): {signature: ($sig | rtrimstr("\n")), url: "\($url)/\($namn)"};
+              {version: $v, notes: ($notes | rtrimstr("\n")), pub_date: $nu, platforms: {
+                "windows-x86_64": fil($win; $winsig), "windows-x86_64-nsis": fil($win; $winsig),
+                "darwin-x86_64": fil($intel; $intelsig), "darwin-x86_64-app": fil($intel; $intelsig),
+                "darwin-aarch64": fil($arm; $armsig), "darwin-aarch64-app": fil($arm; $armsig)
+              }}' > latest.json
+            jq '{version, notes, platforms: (.platforms | map_values(.url))}' latest.json
+            gh release upload "v$v" latest.json --clobber
+          fi
+          gh release edit "v$v" --prerelease=false --latest
