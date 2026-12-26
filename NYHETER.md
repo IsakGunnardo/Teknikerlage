@@ -1,1 +1,1 @@
-- Stage överallt: startsidan, menyn och rubriken säger nu Stage i stället för Tekniker och Teknikerläge.
+- Styr programmet från en iPad eller mobil när datorn har internet Ny inställning: Tillåt fjärrstyrning (kugghjulet → Koppling) Texter som ändras i plattformen uppdateras nu även i programmet Ny ikon
