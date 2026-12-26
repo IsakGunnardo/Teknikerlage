@@ -1,2 +1,3 @@
-- Styr Stage med en kod från mobil eller iPad, utan konto
-- Allt om fjärrstyrning finns nu under kugghjulet → Fjärrstyrning
+- Ny layout: menyn och ordningen till vänster, väggen, nästa och bilderna till höger, biblioteket längst ner
+- En admin kan välja samma textstorlek på allt som visas på väggen (Utseende)
+- Programmet heter nu Unisono - Stage, och det gamla Tekniker tas bort av sig självt
