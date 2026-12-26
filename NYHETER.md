@@ -1,1 +1,4 @@
-- Styr programmet från en iPad eller mobil när datorn har internet Ny inställning: Tillåt fjärrstyrning (kugghjulet → Koppling) Texter som ändras i plattformen uppdateras nu även i programmet Ny ikon
+- Styr programmet från en iPad eller mobil när datorn har internet.
+- Ny inställning: Tillåt fjärrstyrning (kugghjulet → Koppling).
+- Texter som ändras i plattformen uppdateras nu även i programmet.
+- Ny ikon.
