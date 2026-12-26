@@ -1,4 +1,2 @@
-- Styr programmet från en iPad eller mobil när datorn har internet.
-- Ny inställning: Tillåt fjärrstyrning (kugghjulet → Koppling).
-- Texter som ändras i plattformen uppdateras nu även i programmet.
-- Ny ikon.
+- Styr Stage med en kod från mobil eller iPad, utan konto
+- Allt om fjärrstyrning finns nu under kugghjulet → Fjärrstyrning
