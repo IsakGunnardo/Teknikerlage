@@ -1,5 +1,5 @@
-- Ljud och video: släpp filer i ordningen eller välj Skapa ny → Ljud eller video
-- Spela, pausa, spola, ändra volym och tona ut, och välj vad som händer när filmen är slut
-- Musik fortsätter spela när du byter bild
-- Styr film och musik från iPad eller mobil
-- Ljudfiler synkas med planeringen, filmer stannar på datorn
+- Egna ordningar: dra in sånger, texter, bilder och filer först och spara när du vill
+- Spara i Stage, i planeringen eller som fil i valfri mapp
+- Allt följer med i filen, så att den går att öppna på en annan dator utan nät
+- Spara en gudstjänst som egen ordning
+- Det du inte har sparat ligger kvar som Osparad ordning
