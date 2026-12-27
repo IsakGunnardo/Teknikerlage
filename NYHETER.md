@@ -1,3 +1,5 @@
-- Skapa och ändra sånger och presentationer direkt i Stage
-- Sånger, psalmer och presentationer synkas automatiskt med planeringen när det finns nät
-- Dra poster upp och ner i ordningen
+- Ljud och video: släpp filer i ordningen eller välj Skapa ny → Ljud eller video
+- Spela, pausa, spola, ändra volym och tona ut, och välj vad som händer när filmen är slut
+- Musik fortsätter spela när du byter bild
+- Styr film och musik från iPad eller mobil
+- Ljudfiler synkas med planeringen, filmer stannar på datorn
