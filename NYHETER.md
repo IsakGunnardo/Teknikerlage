@@ -1,4 +1,2 @@
-- Bara en av varje: sånger, gudstjänster och bilder hämtas inte dubbelt när datorn kopplas på nytt
-- Gamla kopior städas bort av sig själva, dina egna ändringar är kvar
-- Biblioteket visar samma psalm eller bild en gång
-- unisono.se står som exempel i adressfälten
+- Församlingens logga följer med från planeringen och visas när du trycker på Logo
+- Byts loggan i planeringen byts den även här, utan omstart
