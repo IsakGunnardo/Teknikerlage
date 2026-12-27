@@ -810,6 +810,8 @@ pub fn run() {
             #[allow(unused_mut)]
             let mut builder = WebviewWindowBuilder::new(app, MAIN, first_url)
                 .title(title)
+                // Annars fångar fönstret all dragning, och ordningen och biblioteket går inte att dra i.
+                .disable_drag_drop_handler()
                 // Samma mörkgröna färg som Teknikerläget, så att fönstret inte blinkar vitt när det laddar.
                 .background_color(BG)
                 .theme(Some(tauri::Theme::Dark))
@@ -828,6 +830,10 @@ pub fn run() {
                 .on_navigation(move |url| {
                     let scheme = url.scheme();
                     let host = url.host_str().unwrap_or("");
+                    // En fil som släpps på fönstret ska aldrig ersätta Stage.
+                    if scheme == "file" {
+                        return false;
+                    }
                     if scheme == "tauri" || host == "tauri.localhost" || scheme == "about" || scheme == "blob" || scheme == "data" {
                         return true;
                     }
