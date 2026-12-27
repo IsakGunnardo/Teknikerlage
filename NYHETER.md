@@ -1,3 +1,4 @@
-- Ny, lugnare meny: Väggen syns alltid, resten finns under kugghjulet
-- Rättat: bilderna ligger nu alltid under Väggen och Nästa
-- Flytta och ta bort visas på den rad du har valt i ordningen
+- Bara en av varje: sånger, gudstjänster och bilder hämtas inte dubbelt när datorn kopplas på nytt
+- Gamla kopior städas bort av sig själva, dina egna ändringar är kvar
+- Biblioteket visar samma psalm eller bild en gång
+- unisono.se står som exempel i adressfälten
