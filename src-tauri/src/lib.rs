@@ -121,7 +121,7 @@ fn write_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(), St
     std::fs::write(&path, json).map_err(|e| format!("Kunde inte spara inställningarna: {e}"))
 }
 
-/// Gör om det användaren skrev till en ren adress, t.ex. "forsamlingsplanering.se/" → "https://forsamlingsplanering.se".
+/// Gör om det användaren skrev till en ren adress, t.ex. "unisono.se/" → "https://unisono.se".
 fn normalize_url(input: &str) -> Result<String, String> {
     let t = input.trim();
     let with_scheme = if t.starts_with("http://") || t.starts_with("https://") {

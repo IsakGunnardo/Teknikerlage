@@ -1,7 +1,7 @@
 # Teknikerläget – program för Windows och Mac
 
 Ett litet program som visar **Teknikerläget** från församlingens planeringsapp
-(t.ex. https://forsamlingsplanering.se/teknik) och lägger **väggen** (projektorbilden)
+(t.ex. https://unisono.se/teknik) och lägger **väggen** (projektorbilden)
 i helskärm på rätt skärm automatiskt.
 
 Byggt med [Tauri 2](https://tauri.app). Själva Teknikerläget hämtas från planeringsappen,
@@ -17,7 +17,7 @@ Under **Releases** i GitHub finns:
 
 ## Använda
 
-1. Första gången: skriv in församlingens adress (t.ex. `forsamlingsplanering.se`) och tryck **Anslut**. Logga in som vanligt.
+1. Första gången: skriv in församlingens adress (t.ex. `unisono.se`) och tryck **Anslut**. Logga in som vanligt.
 2. Öppna väggen med knappen i Teknikerläget, menyn **Väggen → Öppna väggen** eller **Ctrl+Shift+P**.
    Med två skärmar hamnar väggen i helskärm på den andra skärmen (eller den du valt i inställningarna).
    Med bara en skärm visas den i ett vanligt fönster.
