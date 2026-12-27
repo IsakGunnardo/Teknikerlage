@@ -22,6 +22,7 @@ use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindow, Webview
 /// Teknikerlägets bakgrundsfärg (#0F1513).
 const BG: tauri::window::Color = tauri::window::Color(15, 21, 19, 255);
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt as _;
 
 const MAIN: &str = "main";
@@ -750,6 +751,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .invoke_handler(tauri::generate_handler![
@@ -978,6 +980,38 @@ fn show_wall_on<R: Runtime>(app: &AppHandle<R>, key: &str) {
     }
 }
 
+/// Stage sparar en ordning som fil: visa datorns egen ruta för mapp och namn, och tala om för sidan vad som valdes
+/// (null = avbröt). Själva filen skrivs av motorn, som har allt som ska med.
+fn save_as<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    let name: String = url
+        .query_pairs()
+        .find(|(k, _)| k == "namn")
+        .map(|(_, v)| v.chars().filter(|c| !c.is_control() && !"<>:\"/\\|?*".contains(*c)).take(120).collect())
+        .unwrap_or_default();
+    let name = if name.trim().is_empty() { "Ordning.stage".to_string() } else { name };
+    let Some(main) = app.get_webview_window(MAIN) else { return };
+    app.dialog()
+        .file()
+        .set_parent(&main)
+        .set_title("Spara ordningen som fil")
+        .set_file_name(name)
+        .add_filter("Ordning från Stage", &["stage"])
+        .save_file(move |chosen| {
+            let path = chosen.and_then(|p| p.into_path().ok()).map(|mut p| {
+                if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("stage")) {
+                    let mut n = p.file_name().unwrap_or_default().to_os_string();
+                    n.push(".stage");
+                    p.set_file_name(n);
+                }
+                p.to_string_lossy().into_owned()
+            });
+            let json = serde_json::to_string(&path).unwrap_or_else(|_| "null".into());
+            let _ = main.eval(format!(
+                "window.dispatchEvent(new CustomEvent('tekniker-spara-som', {{ detail: {{ path: {json} }} }}))"
+            ));
+        });
+}
+
 /// Teknikerläget: "vagg/status" (skicka status) eller "vagg/valj?skarm=<nyckel>" (väggen ska visas där).
 fn wall_control<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     match url.path() {
@@ -1005,6 +1039,7 @@ fn wall_control<R: Runtime>(app: &AppHandle<R>, url: &Url) {
         "/app/vagg-oppna" => on_menu(app, "wall_open"),
         "/app/vagg-stang" => close_wall(app),
         "/app/identifiera" => identify(app),
+        "/app/spara-som" => save_as(app, url),
         _ => push_wall_status(app),
     }
 }
