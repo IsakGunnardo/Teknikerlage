@@ -1,5 +1,2 @@
-- Egna ordningar: dra in sånger, texter, bilder och filer först och spara när du vill
-- Spara i Stage, i planeringen eller som fil i valfri mapp
-- Allt följer med i filen, så att den går att öppna på en annan dator utan nät
-- Spara en gudstjänst som egen ordning
-- Det du inte har sparat ligger kvar som Osparad ordning
+- Ljust tema: välj mörkt, ljust eller som datorn under Alla inställningar, Tema
+- Nättare knappar i hela programmet
