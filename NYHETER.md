@@ -1,2 +1,3 @@
-- Församlingens logga följer med från planeringen och visas när du trycker på Logo
-- Byts loggan i planeringen byts den även här, utan omstart
+- Skapa och ändra sånger och presentationer direkt i Stage
+- Sånger, psalmer och presentationer synkas automatiskt med planeringen när det finns nät
+- Dra poster upp och ner i ordningen
