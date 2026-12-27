@@ -1,3 +1,3 @@
-- Ny layout: menyn och ordningen till vänster, väggen, nästa och bilderna till höger, biblioteket längst ner
-- En admin kan välja samma textstorlek på allt som visas på väggen (Utseende)
-- Programmet heter nu Unisono - Stage, och det gamla Tekniker tas bort av sig självt
+- Ny, lugnare meny: Väggen syns alltid, resten finns under kugghjulet
+- Rättat: bilderna ligger nu alltid under Väggen och Nästa
+- Flytta och ta bort visas på den rad du har valt i ordningen
