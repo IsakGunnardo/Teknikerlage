@@ -27,7 +27,25 @@ permissions:
   contents: write
 
 jobs:
+  # Vilken kod motorn byggs av bestäms en gång, så att alla datorer får samma kod även om ett Mac-jobb
+  # får köa länge eller startas om.
+  kod:
+    name: Välj kod
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - id: sha
+        env:
+          GH_TOKEN: ${{ secrets.PLANERING_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || exit 0
+          sha=$(gh api repos/IsakGunnardo/forsamlingsplanering-flerforsamling/commits/main -q .sha)
+          echo "sha=$sha" | tee -a "$GITHUB_OUTPUT"
+
   bygg:
+    needs: kod
     strategy:
       fail-fast: false
       matrix:
@@ -38,7 +56,7 @@ jobs:
             triple: x86_64-pc-windows-msvc
             ext: .exe
             args: ""
-          - os: macos-15
+          - os: macos-15-intel # egen kö, så att de två Mac-byggena inte väntar på samma maskiner
             namn: Mac (Intel)
             rid: osx-x64
             triple: x86_64-apple-darwin
@@ -62,6 +80,7 @@ jobs:
         if: env.HAS_MOTOR == 'true'
         with:
           repository: IsakGunnardo/forsamlingsplanering-flerforsamling
+          ref: ${{ needs.kod.outputs.sha }}
           token: ${{ secrets.PLANERING_TOKEN }}
           path: planering
 
@@ -90,7 +109,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ startsWith(matrix.os, 'macos') && matrix.triple || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
